@@ -1,0 +1,2 @@
+# No packages needed by the baseline. Add yours here, pinned, CPU-only, e.g.
+# pandas==2.2.3
