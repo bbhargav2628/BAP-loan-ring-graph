@@ -316,23 +316,95 @@ def to_app_records(rows: list[dict]) -> list[AppRecord]:
     return records
 
 
+def _node_app_id(node: Any) -> str | None:
+    if isinstance(node, dict):
+        return node.get("application_id")
+    return getattr(node, "application_id", None)
+
+
+def _normalize_soft_edges(
+    raw_edges: dict[Any, Any],
+    apps: list[AppRecord],
+    src_nodes: list[Any] | None = None,
+) -> dict[tuple[int, int], Any]:
+    """Adapt teammate edges safely into canonical soft-only (u, v) indices.
+
+    Never assumes teammate integer indices match apps order when src_nodes is provided.
+    Drops self-loops, unknown IDs, and hard edges; keeps max weight on duplicate pairs.
+    """
+    n = len(apps)
+    id_to_idx = {a.application_id: i for i, a in enumerate(apps)}
+    cleaned: dict[tuple[int, int], Any] = {}
+
+    for pair, edge in raw_edges.items():
+        if getattr(edge, "hard_types", None):
+            continue
+        if not getattr(edge, "soft_types", None):
+            continue
+
+        u_raw, v_raw = pair
+        if isinstance(u_raw, str) and isinstance(v_raw, str):
+            u_idx = id_to_idx.get(u_raw)
+            v_idx = id_to_idx.get(v_raw)
+            if u_idx is None or v_idx is None:
+                continue
+        elif isinstance(u_raw, int) and isinstance(v_raw, int):
+            if src_nodes is not None:
+                if not (0 <= u_raw < len(src_nodes) and 0 <= v_raw < len(src_nodes)):
+                    raise ValueError(f"entity_resolution edge index out of bounds: {(u_raw, v_raw)}")
+                u_id = _node_app_id(src_nodes[u_raw])
+                v_id = _node_app_id(src_nodes[v_raw])
+                if not u_id or not v_id:
+                    raise ValueError("entity_resolution nodes must carry application_id")
+                u_idx = id_to_idx.get(u_id)
+                v_idx = id_to_idx.get(v_id)
+                if u_idx is None or v_idx is None:
+                    continue
+            else:
+                if not (0 <= u_raw < n and 0 <= v_raw < n):
+                    raise ValueError(f"build_soft_edges index out of bounds: {(u_raw, v_raw)}")
+                u_idx, v_idx = u_raw, v_raw
+        else:
+            continue
+
+        if u_idx == v_idx:
+            continue
+        key = (u_idx, v_idx) if u_idx < v_idx else (v_idx, u_idx)
+        edge.u, edge.v = key
+        prev = cleaned.get(key)
+        if prev is None or edge.weight > prev.weight:
+            cleaned[key] = edge
+
+    return cleaned
+
+
 def _optional_soft_edges(rows: list[dict], apps: list[AppRecord]) -> dict[tuple[int, int], Any]:
     """Call Member 3's entity_resolution module if implemented; otherwise return empty."""
     if entity_resolution is None:
         return {}
     if hasattr(entity_resolution, "build_soft_edges"):
-        return entity_resolution.build_soft_edges(apps)
+        return _normalize_soft_edges(entity_resolution.build_soft_edges(apps), apps, src_nodes=None)
     if hasattr(entity_resolution, "build_identity_graph"):
-        _, edges = entity_resolution.build_identity_graph(rows)
-        return edges
+        nodes, edges = entity_resolution.build_identity_graph(rows)
+        return _normalize_soft_edges(edges, apps, src_nodes=nodes)
     return {}
 
 
 def _optional_temporal_features(apps: list[AppRecord], pruned: clustering.PrunedGraph) -> list[dict[str, float]] | None:
-    """Call Member 2's temporal_features module if implemented; otherwise return None."""
+    """Call Member 2's temporal_features module if implemented; sanitize infinities to NaN."""
     if temporal_features is None or not hasattr(temporal_features, "extract_temporal_features"):
         return None
-    return temporal_features.extract_temporal_features(apps, pruned)
+    raw = temporal_features.extract_temporal_features(apps, pruned)
+    if raw is None or len(raw) != len(apps):
+        return None
+    sanitized: list[dict[str, float]] = []
+    for d in raw:
+        clean_d = {}
+        for k, v in d.items():
+            fv = float(v) if v is not None else math.nan
+            clean_d[k] = fv if math.isfinite(fv) else math.nan
+        sanitized.append(clean_d)
+    return sanitized
 
 
 def run_pipeline(rows: list[dict], model_dir: str) -> tuple[list[tuple[str, float, str]], dict[str, Any]]:
