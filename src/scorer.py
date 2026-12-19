@@ -138,6 +138,14 @@ def load_json_model(model_dir: str, has_temp: bool) -> dict[str, Any] | None:
     return None
 
 
+def get_clustering_thresholds(model_dir: str, has_temp: bool) -> dict[str, Any] | None:
+    """Return clustering thresholds bundled inside the active model JSON, if present."""
+    model = load_json_model(model_dir, has_temp)
+    if model is not None and isinstance(model.get("clustering"), dict):
+        return dict(model["clustering"])
+    return None
+
+
 def eval_tree(node: Any, row: dict[str, float]) -> float:
     """Evaluate one exported decision tree node recursively in pure Python."""
     if isinstance(node, (int, float)):
