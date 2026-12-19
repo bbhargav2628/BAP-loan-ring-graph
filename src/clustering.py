@@ -326,10 +326,12 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
         if e.weight < SOFT_MIN_WEIGHT:
             result.dropped_soft_edges[pair] = e
             continue
-        shared = len(raw_soft_nbrs[u] & raw_soft_nbrs[v])
+        nu, nv = raw_soft_nbrs[u], raw_soft_nbrs[v]
+        small, big = (nu, nv) if len(nu) <= len(nv) else (nv, nu)
+        has_shared_nbr = any(x in big for x in small)
         rare_id = ("name_dob_pin" in e.soft_types) and _is_rare_identity_match(apps[u], apps[v], idf_map)
         # Strong standalone soft edge or corroborated by >=1 common neighbor or rare identity.
-        if shared >= 1 or rare_id or e.weight >= SOFT_STRONG_BRIDGE_WEIGHT:
+        if has_shared_nbr or rare_id or e.weight >= SOFT_STRONG_BRIDGE_WEIGHT:
             candidate_soft[pair] = e
         else:
             result.dropped_soft_edges[pair] = e
