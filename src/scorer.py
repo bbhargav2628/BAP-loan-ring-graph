@@ -4,6 +4,7 @@ Inference is 100% pure Python stdlib (zero pickle/OpenMP nondeterminism).
 Uses fixed, domain-anchored monotonic scaling instead of sparse percentile ranks
 so 0%-fraud, 6%-fraud, and 10%-fraud datasets all stay well behaved.
 """
+from collections import defaultdict
 import hashlib
 import json
 import math
@@ -171,23 +172,17 @@ def eval_gbdt_model(model: dict[str, Any], row: dict[str, float]) -> float:
     return _sigmoid(a * margin + b)
 
 
-def _signal_tie_break(app_id: str, gf: dict[str, float], s_unsup: float, n_apps: int) -> float:
-    """Deterministic signal-first tie-breaker (~1e-5 down to 1e-9).
-
-    Ranks stronger fraud evidence higher before falling back to a fixed hash
-    of application_id only for exact feature clones.
-    """
-    tb_unsup = min(1.0, max(0.0, s_unsup)) * 1e-5
-    tb_hard = min(1.0, max(0.0, gf.get("active_hard_types_count", 0.0)) / 3.0) * 1e-6
-    tb_bucket = _log_norm(gf.get("active_hard_bucket_sum", 0.0), cap=30.0) * 1e-7
+def _pre_id_tie_break(gf: dict[str, float], s_unsup: float, n_apps: int) -> float:
+    """Signal-first tie-breaker ladder (~1e-4 down to 1e-7) before exact intra-tie ranking."""
+    tb_unsup = min(1.0, max(0.0, s_unsup)) * 1e-4
+    tb_hard = min(1.0, max(0.0, gf.get("active_hard_types_count", 0.0)) / 3.0) * 1e-5
+    tb_bucket = _log_norm(gf.get("active_hard_bucket_sum", 0.0), cap=30.0) * 1e-6
     tb_rarity = max(
         _norm_idf(gf.get("pin_idf", 0.0), n_apps),
         _norm_idf(gf.get("ifsc_idf", 0.0), n_apps),
         _norm_idf(gf.get("name_dob_idf", 0.0), n_apps),
-    ) * 1e-8
-    digest = hashlib.sha256(app_id.encode("utf-8")).hexdigest()[:8]
-    tb_id = (int(digest, 16) / 0xFFFFFFFF) * 1e-9
-    return tb_unsup + tb_hard + tb_bucket + tb_rarity + tb_id
+    ) * 1e-7
+    return tb_unsup + tb_hard + tb_bucket + tb_rarity
 
 
 def predict_fraud_scores(
@@ -197,10 +192,12 @@ def predict_fraud_scores(
     model_dir: str = "models",
     beta: float | None = None,
 ) -> list[float]:
-    """Return deterministic, tie-free calibrated fraud scores in [0.0, 1.0].
+    """Return deterministic, strictly tie-free calibrated fraud scores in [0.0, 1.0].
 
     Uses noisy-OR fusion: 1 - (1 - p_sup) * (1 - beta * s_unsup) when a trained
     JSON model is present in model_dir; otherwise falls back cleanly to s_unsup.
+    Exact ties after signal-first tie-breaking receive unbiased sha256 intra-tie ranks
+    inside [0, 1e-8) so even 50k+ identical clones remain strictly unique at :.14f.
     """
     n = len(app_ids)
     if n == 0:
@@ -214,24 +211,46 @@ def predict_fraud_scores(
     if model is not None and beta is None and "beta" in model:
         eff_beta = float(model["beta"])
 
-    scores: list[float] = []
+    pre_scores: list[float] = []
+    groups: dict[float, list[int]] = defaultdict(list)
+
     for i in range(n):
         gf = graph_feats[i]
         s_unsup = compute_unsupervised_score(gf, n)
+        if not math.isfinite(s_unsup):
+            s_unsup = 0.0
         if model is not None:
             p_sup = eval_gbdt_model(model, fused[i])
+            if not math.isfinite(p_sup):
+                p_sup = 0.0
             base = 1.0 - (1.0 - p_sup) * (1.0 - eff_beta * s_unsup)
         else:
             base = s_unsup
 
-        # Cap base slightly below 1.0 so the signal-first tie-breaker stays distinguishable.
-        capped = min(1.0 - 2e-5, max(0.0, base))
-        final = capped + _signal_tie_break(app_ids[i], gf, s_unsup, n)
-        scores.append(min(1.0, max(0.0, final)))
+        if not math.isfinite(base):
+            base = 0.0
+        # Slight compression leaves clean headroom for 1e-4..1e-8 tie-breakers inside [0, 1].
+        compressed = min(1.0 - 2e-4, max(0.0, base * 0.999))
+        pre = compressed + _pre_id_tie_break(gf, s_unsup, n)
+        pre_scores.append(pre)
+        groups[round(pre, 10)].append(i)
+
+    scores = [0.0] * n
+    for key in sorted(groups):
+        idxs = groups[key]
+        if len(idxs) == 1:
+            idx = idxs[0]
+            scores[idx] = min(1.0, max(0.0, pre_scores[idx]))
+            continue
+        idxs.sort(key=lambda i: hashlib.sha256(app_ids[i].encode("utf-8")).digest())
+        step = 1e-8 / (len(idxs) + 1)
+        for rank, idx in enumerate(idxs, start=1):
+            val = pre_scores[idx] + rank * step
+            scores[idx] = min(1.0, max(0.0, val if math.isfinite(val) else 0.0))
 
     return scores
 
 
 def format_score(score: float) -> str:
-    """Format to 12 decimals so 1e-9 signal-first tie-breaking never rounds into ties."""
-    return f"{score:.12f}"
+    """Format to 14 decimals (~45x float64 ulp near 1.0) so intra-tie ranks never collide."""
+    return f"{score:.14f}"
