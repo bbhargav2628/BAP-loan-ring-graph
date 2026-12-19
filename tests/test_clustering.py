@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import clustering  # noqa: E402
 import fixtures as fx  # noqa: E402
+import graph_features  # noqa: E402
+import scorer  # noqa: E402
 
 
 def _comp_map(apps, components):
@@ -147,7 +149,7 @@ class TestNode11Pruning(unittest.TestCase):
         pruned = clustering.prune_identity_graph(apps, edges)
         # Confirm leaf survived Stage-2 pruning so we truly test prune_weak_soft_leaves
         self.assertIn((2, 3), pruned.kept_soft_edges)
-        clean_comps = clustering.prune_weak_soft_leaves(pruned, min_leaf_weight=0.70)
+        clean_comps, _ = clustering.prune_weak_soft_leaves(pruned, min_leaf_weight=0.70)
         cmap = _comp_map(apps, clean_comps)
         self.assertEqual(cmap["R1"], frozenset({"R1", "R2", "R3"}))
         self.assertEqual(cmap["LEAF"], frozenset({"LEAF"}))
@@ -156,6 +158,167 @@ class TestNode11Pruning(unittest.TestCase):
         apps = [fx._make_app(i, f"A{i:05d}") for i in range(5000)]
         _, elapsed_ms = fx.assert_latency_under(clustering.prune_identity_graph, 500.0, apps, {})
         print(f"Node 11 5k scale test passed in {elapsed_ms:.2f} ms")
+
+
+class TestNode22To23RingEmission(unittest.TestCase):
+    def test_end_to_end_fixture_perfect_rings(self):
+        apps, edges, meta = fx.build_combined_fixture()
+        pruned = clustering.prune_identity_graph(apps, edges)
+        gf = graph_features.extract_graph_features(apps, pruned)
+        app_ids = [a.application_id for a in apps]
+        scores = scorer.predict_fraud_scores(app_ids, gf, None, "nonexistent_models")
+
+        (ring_ids, summaries), elapsed_ms = fx.assert_latency_under(
+            clustering.extract_rings, 100.0, apps, pruned, scores
+        )
+        # Verify determinism
+        ring_ids_2, summaries_2 = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(ring_ids, ring_ids_2)
+        self.assertEqual(summaries, summaries_2)
+
+        # Build true vs predicted sets and verify exact 1.000 precision & recall at Jaccard >= 0.5
+        true_rings = {}
+        pred_rings = {}
+        for a, rid in zip(apps, ring_ids):
+            tr = meta[a.application_id]["true_ring"]
+            if tr:
+                true_rings.setdefault(tr, set()).add(a.application_id)
+            if rid:
+                pred_rings.setdefault(rid, set()).add(a.application_id)
+
+        self.assertEqual(len(pred_rings), 5)
+        self.assertEqual(len(true_rings), 5)
+        for p in pred_rings.values():
+            self.assertTrue(any(len(p & t) / len(p | t) >= 0.5 for t in true_rings.values()))
+        for t in true_rings.values():
+            self.assertTrue(any(len(p & t) / len(p | t) >= 0.5 for p in pred_rings.values()))
+        print(f"\nNodes 22-23 fixture OK ({len(summaries)} rings) in {elapsed_ms:.2f} ms")
+
+    def test_zero_fraud_dataset_emits_zero_rings(self):
+        apps = [fx._make_app(i, f"B{i:03d}") for i in range(100)]
+        for k in range(5):
+            a = 100 + 2 * k
+            apps.append(fx._make_app(a, f"H{k}A", device_id=f"d_h{k}", ts_min=fx._BASE_MIN))
+            apps.append(fx._make_app(a + 1, f"H{k}B", device_id=f"d_h{k}", ts_min=fx._BASE_MIN + 20 * 1440))
+        pruned = clustering.prune_identity_graph(apps, {})
+        gf = graph_features.extract_graph_features(apps, pruned)
+        scores = scorer.predict_fraud_scores([a.application_id for a in apps], gf, None, "nonexistent_models")
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(summaries, [])
+        self.assertTrue(all(r == "" for r in ring_ids))
+
+    def test_single_outlier_cannot_drag_benign_neighbors(self):
+        apps = [fx._make_app(k, f"O{k}", device_id="d_o") for k in range(3)]
+        pruned = clustering.prune_identity_graph(apps, {})
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, [0.95, 0.05, 0.05])
+        self.assertEqual(summaries, [])
+        self.assertEqual(ring_ids, ["", "", ""])
+
+    def test_four_node_hard_ring_tolerates_one_weak_member(self):
+        apps = [fx._make_app(k, f"H{k}", device_id="d_h4") for k in range(4)]
+        pruned = clustering.prune_identity_graph(apps, {})
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, [0.10, 0.45, 0.45, 0.45])
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(ring_ids, ["R001", "R001", "R001", "R001"])
+
+    def test_large_soft_ring_passes_via_avg_soft_deg(self):
+        # 10-node soft ring (2-regular cycle + 2 chords -> density < 0.50, avg_soft_deg >= 2.0)
+        apps = [fx._make_app(k, f"SR{k}", pin_code="600001") for k in range(10)]
+        edges = {}
+        for k in range(10):
+            nxt = (k + 1) % 10
+            edges[clustering._edge_key(k, nxt)] = fx.MockEdge(
+                u=min(k, nxt), v=max(k, nxt), soft_types={"burst_branch_amt"}, weight=0.90
+            )
+        # Add triangles so edges survive Step 2 pruning
+        for k in range(10):
+            nxt2 = (k + 2) % 10
+            edges[clustering._edge_key(k, nxt2)] = fx.MockEdge(
+                u=min(k, nxt2), v=max(k, nxt2), soft_types={"burst_branch_amt"}, weight=0.90
+            )
+        pruned = clustering.prune_identity_graph(apps, edges)
+        scores = [0.42] * 10
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["track"], "soft")
+        self.assertLess(summaries[0]["soft_density"], 0.50)
+        self.assertGreaterEqual(summaries[0]["avg_soft_deg"], 2.0)
+        self.assertTrue(all(r == "R001" for r in ring_ids))
+
+    def test_weak_soft_triangle_rejected(self):
+        apps = [fx._make_app(k, f"W{k}", pin_code="600001") for k in range(3)]
+        edges = {
+            (0, 1): fx.MockEdge(u=0, v=1, soft_types={"burst_branch_amt"}, weight=0.75),
+            (1, 2): fx.MockEdge(u=1, v=2, soft_types={"burst_branch_amt"}, weight=0.75),
+            (0, 2): fx.MockEdge(u=0, v=2, soft_types={"burst_branch_amt"}, weight=0.75),
+        }
+        pruned = clustering.prune_identity_graph(apps, edges)
+        gf = graph_features.extract_graph_features(apps, pruned)
+        scores = scorer.predict_fraud_scores([a.application_id for a in apps], gf, None, "nonexistent_models")
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(summaries, [])
+        self.assertEqual(ring_ids, ["", "", ""])
+
+    def test_low_score_soft_chain_splits_two_hard_rings(self):
+        # Edge case 1: H1(0..3) -- s1(4) -- s2(5) -- H2(6..9), s1/s2 degree 2 with score=0.15
+        apps = (
+            [fx._make_app(k, f"A{k}", device_id="d_A", pin_code="500001") for k in range(4)]
+            + [fx._make_app(4, "S1", pin_code="500001"), fx._make_app(5, "S2", pin_code="500001")]
+            + [fx._make_app(k, f"B{k}", device_id="d_B", pin_code="500001") for k in range(6, 10)]
+        )
+        edges = {
+            (3, 4): fx.MockEdge(u=3, v=4, soft_types={"name_dob_pin"}, weight=0.78),
+            (4, 5): fx.MockEdge(u=4, v=5, soft_types={"name_dob_pin"}, weight=0.78),
+            (5, 6): fx.MockEdge(u=5, v=6, soft_types={"name_dob_pin"}, weight=0.78),
+        }
+        pruned = clustering.prune_identity_graph(apps, edges)
+        scores = [0.50, 0.50, 0.50, 0.50, 0.15, 0.15, 0.50, 0.50, 0.50, 0.50]
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 2)
+        self.assertEqual(ring_ids[4], "")
+        self.assertEqual(ring_ids[5], "")
+        self.assertEqual(set(ring_ids[:4]), {"R001"})
+        self.assertEqual(set(ring_ids[6:]), {"R002"})
+
+    def test_strong_multi_linked_soft_burner_kept(self):
+        # Exception to Step 0: low-score soft-only node with >=2 strong edges (weight>=0.80) survives
+        apps = [fx._make_app(k, f"H{k}", device_id="d_H", pin_code="500001") for k in range(3)]
+        apps.append(fx._make_app(3, "BURN", pin_code="500001"))
+        edges = {
+            (0, 3): fx.MockEdge(u=0, v=3, soft_types={"name_dob_pin"}, weight=0.85),
+            (1, 3): fx.MockEdge(u=1, v=3, soft_types={"name_dob_pin"}, weight=0.85),
+        }
+        pruned = clustering.prune_identity_graph(apps, edges)
+        scores = [0.45, 0.45, 0.45, 0.15]
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(ring_ids, ["R001", "R001", "R001", "R001"])
+
+    def test_hard_core_perimeter_trims_moderate_soft_triangle(self):
+        # Edge case 2: 3-node hard ring (~0.45) + 2 soft nodes (0.26) in triangle h0-s1-s2-h0
+        apps = (
+            [fx._make_app(k, f"H{k}", device_id="d_H", pin_code="600001") for k in range(3)]
+            + [fx._make_app(3, "S1", pin_code="600001"), fx._make_app(4, "S2", pin_code="600001")]
+        )
+        edges = {
+            (0, 3): fx.MockEdge(u=0, v=3, soft_types={"burst_branch_amt"}, weight=0.76),
+            (0, 4): fx.MockEdge(u=0, v=4, soft_types={"burst_branch_amt"}, weight=0.76),
+            (3, 4): fx.MockEdge(u=3, v=4, soft_types={"burst_branch_amt"}, weight=0.76),
+        }
+        pruned = clustering.prune_identity_graph(apps, edges)
+        scores = [0.45, 0.45, 0.45, 0.26, 0.26]
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(ring_ids, ["R001", "R001", "R001", "", ""])
+
+    def test_model_thresholds_dict_override(self):
+        apps = [fx._make_app(k, f"T{k}", device_id="d_T") for k in range(4)]
+        pruned = clustering.prune_identity_graph(apps, {})
+        scores = [0.50, 0.50, 0.50, 0.50]
+        _, s_low = clustering.extract_rings(apps, pruned, scores, thresholds={"thr_med": 0.40, "thr_core": 0.45})
+        _, s_high = clustering.extract_rings(apps, pruned, scores, thresholds={"thr_med": 0.60, "thr_core": 0.65})
+        self.assertEqual(len(s_low), 1)
+        self.assertEqual(len(s_high), 0)
 
 
 if __name__ == "__main__":
