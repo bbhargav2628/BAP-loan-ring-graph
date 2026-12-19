@@ -1,18 +1,45 @@
 #!/usr/bin/env python3
-"""PS-02 One Person, Many Phones: inference entry point.
+"""PS-02 One Person, Many Phones: deterministic CPU inference entry point.
 
-Currently implements Node 7 (defensive CSV ingestion) wired into a temporary
-exact-match baseline so the repo stays runnable while downstream modules are built.
+Wires Node 7 (defensive CSV ingest) through:
+  - optional Member 3 soft entity resolution (src/entity_resolution.py)
+  - Node 11 bipartite kiosk filtering & bridge pruning (src/clustering.py)
+  - Nodes 13-15 pruned graph features (src/graph_features.py)
+  - optional Member 2 temporal features (src/temporal_features.py)
+  - Nodes 19-21 two-channel noisy-OR / JSON GBDT scorer (src/scorer.py)
+  - Nodes 22-23 score-gated ring emission (src/clustering.py)
 
     python run.py --input applications.csv --output scores.csv
 """
 import argparse
 import csv
+from dataclasses import dataclass
 import datetime as dt
 import math
+import os
 import re
 import sys
 import time
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC_DIR = os.path.join(HERE, "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+
+import clustering  # noqa: E402
+import graph_features  # noqa: E402
+import scorer  # noqa: E402
+
+try:
+    import entity_resolution  # noqa: E402
+except ImportError:
+    entity_resolution = None
+
+try:
+    import temporal_features  # noqa: E402
+except ImportError:
+    temporal_features = None
 
 REQUIRED_COLS = (
     "application_id",
@@ -49,9 +76,27 @@ SENTINEL_VALUES = {
 VALID_CHANNELS = {"android", "ios", "web"}
 PIN_RE = re.compile(r"^[1-9][0-9]{5}$")
 IFSC_RE = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+NAME_CLEAN_RE = re.compile(r"[^a-z\s]")
 CURRENCY_PREFIX_RE = re.compile(r"^(?:₹|rs\.?|inr)\s*", re.IGNORECASE)
 CURRENCY_SUFFIX_RE = re.compile(r"\s*(?:₹|rs\.?|inr)$", re.IGNORECASE)
 APP_ID_SENTINELS = SENTINEL_VALUES - {"0", "0000"}
+_UTC_EPOCH = dt.datetime(1970, 1, 1)
+
+
+@dataclass
+class AppRecord:
+    idx: int
+    application_id: str
+    ts_min: float | None
+    dob_days: int | None
+    name_clean: str
+    pin_code: str | None
+    device_id: str | None
+    sim_hash: str | None
+    payout_account_hash: str | None
+    ifsc: str | None
+    amount: float | None
+    channel: str
 
 
 def _clean_text(value: str | None) -> str:
@@ -84,7 +129,6 @@ def _parse_dob(value: str | None) -> dt.date | None:
     text = _clean_text(value)
     if text.lower() in SENTINEL_VALUES:
         return None
-    # Tolerate accidental timestamp suffixes like 1992-05-10T00:00:00
     if "T" in text or " " in text:
         text = re.split(r"[T ]", text, maxsplit=1)[0]
     try:
@@ -109,11 +153,7 @@ def _parse_amount(value: str | None) -> float | None:
 
 
 def load_applications(path: str) -> tuple[list[dict], dict]:
-    """Read, sanitize, and canonically sort loan applications from CSV.
-
-    Handles UTF-8 BOM, extra columns, blank lines, dirty casing/whitespace,
-    mixed ISO timestamp offsets (normalized to naive UTC), and sentinel IDs.
-    """
+    """Read, sanitize, and canonically sort loan applications from CSV."""
     stats = {
         "rows_loaded": 0,
         "blank_rows_skipped": 0,
@@ -247,63 +287,104 @@ def load_applications(path: str) -> tuple[list[dict], dict]:
     return deduped, stats
 
 
-def _baseline_score(rows: list[dict]) -> list[tuple[str, float, str]]:
-    """Temporary exact-match baseline (replaced once Nodes 11-23 are implemented)."""
-    n = len(rows)
-    if n == 0:
-        return []
+def to_app_records(rows: list[dict]) -> list[AppRecord]:
+    """Convert sanitized Node 7 dicts to compact attribute records used by src/ modules."""
+    records: list[AppRecord] = []
+    for idx, r in enumerate(rows):
+        ts_val = r["ts"]
+        # Use explicit UTC epoch delta instead of .timestamp() to avoid local-TZ skew.
+        ts_min = (ts_val - _UTC_EPOCH).total_seconds() / 60.0 if ts_val is not None else None
+        dob_val = r["dob"]
+        dob_days = dob_val.toordinal() if dob_val is not None else None
+        name_clean = " ".join(NAME_CLEAN_RE.sub(" ", r["name"].lower()).split())
+        records.append(
+            AppRecord(
+                idx=idx,
+                application_id=r["application_id"],
+                ts_min=ts_min,
+                dob_days=dob_days,
+                name_clean=name_clean,
+                pin_code=r["pin_code"],
+                device_id=r["device_id"],
+                sim_hash=r["sim_hash"],
+                payout_account_hash=r["payout_account_hash"],
+                ifsc=r["ifsc"],
+                amount=r["amount"],
+                channel=r["channel"],
+            )
+        )
+    return records
 
-    parent = list(range(n))
-    comp_size = [1] * n
 
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
+def _optional_soft_edges(rows: list[dict], apps: list[AppRecord]) -> dict[tuple[int, int], Any]:
+    """Call Member 3's entity_resolution module if implemented; otherwise return empty."""
+    if entity_resolution is None:
+        return {}
+    if hasattr(entity_resolution, "build_soft_edges"):
+        return entity_resolution.build_soft_edges(apps)
+    if hasattr(entity_resolution, "build_identity_graph"):
+        _, edges = entity_resolution.build_identity_graph(rows)
+        return edges
+    return {}
 
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra == rb:
-            return
-        if comp_size[ra] < comp_size[rb]:
-            ra, rb = rb, ra
-        parent[rb] = ra
-        comp_size[ra] += comp_size[rb]
 
-    first_seen: dict[tuple[str, str], int] = {}
-    for i, r in enumerate(rows):
-        for field in ("device_id", "sim_hash", "payout_account_hash"):
-            val = r[field]
-            if val is None:  # Never link rows on missing/sentinel IDs.
-                continue
-            key = (field, val)
-            if key in first_seen:
-                union(i, first_seen[key])
-            else:
-                first_seen[key] = i
+def _optional_temporal_features(apps: list[AppRecord], pruned: clustering.PrunedGraph) -> list[dict[str, float]] | None:
+    """Call Member 2's temporal_features module if implemented; otherwise return None."""
+    if temporal_features is None or not hasattr(temporal_features, "extract_temporal_features"):
+        return None
+    return temporal_features.extract_temporal_features(apps, pruned)
 
-    groups: dict[int, list[int]] = {}
-    for i in range(n):
-        groups.setdefault(find(i), []).append(i)
 
-    # Name rings by smallest application_id in the component so labels stay shuffle-invariant.
-    group_label = {}
-    for root, members in groups.items():
-        if len(members) >= 3:
-            anchor_id = min(rows[m]["application_id"] for m in members)
-            group_label[root] = f"G_{anchor_id}"
-        else:
-            group_label[root] = ""
+def run_pipeline(rows: list[dict], model_dir: str) -> tuple[list[tuple[str, float, str]], dict[str, Any]]:
+    """Execute the deterministic end-to-end pipeline and return predictions + timing stats."""
+    if not rows:
+        return [], {
+            "prune_ms": 0.0,
+            "feat_ms": 0.0,
+            "score_ms": 0.0,
+            "cluster_ms": 0.0,
+            "rings": 0,
+            "kiosk_devices": 0,
+            "used_temp": False,
+            "used_soft_edges": 0,
+        }
 
-    preds = []
-    for i, r in enumerate(rows):
-        root = find(i)
-        size = len(groups[root])
-        preds.append((r["application_id"], min(1.0, (size - 1) / 10.0), group_label[root]))
+    apps = to_app_records(rows)
+    app_ids = [a.application_id for a in apps]
 
-    preds.sort(key=lambda item: item[0])
-    return preds
+    t1 = time.perf_counter()
+    soft_edges = _optional_soft_edges(rows, apps)
+    pruned = clustering.prune_identity_graph(apps, soft_edges)
+    t2 = time.perf_counter()
+
+    graph_feats = graph_features.extract_graph_features(apps, pruned)
+    temp_feats = _optional_temporal_features(apps, pruned)
+    t3 = time.perf_counter()
+
+    has_temp = (
+        temp_feats is not None
+        and len(temp_feats) == len(apps)
+        and any(bool(d) for d in temp_feats)
+    )
+    scores = scorer.predict_fraud_scores(app_ids, graph_feats, temp_feats, model_dir=model_dir)
+    t4 = time.perf_counter()
+
+    thresholds = scorer.get_clustering_thresholds(model_dir, has_temp)
+    ring_ids, summaries = clustering.extract_rings(apps, pruned, scores, thresholds=thresholds)
+    t5 = time.perf_counter()
+
+    preds = sorted(zip(app_ids, scores, ring_ids), key=lambda item: item[0])
+    metrics = {
+        "prune_ms": (t2 - t1) * 1000.0,
+        "feat_ms": (t3 - t2) * 1000.0,
+        "score_ms": (t4 - t3) * 1000.0,
+        "cluster_ms": (t5 - t4) * 1000.0,
+        "rings": len(summaries),
+        "kiosk_devices": len(pruned.kiosk_devices),
+        "used_temp": has_temp,
+        "used_soft_edges": len(soft_edges),
+    }
+    return preds, metrics
 
 
 def main():
@@ -311,21 +392,31 @@ def main():
     ap = argparse.ArgumentParser(description="Run PS-02 loan fraud ring detector.")
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
+    ap.add_argument("--model-dir", default=os.path.join(HERE, "models"))
     args = ap.parse_args()
 
-    rows, stats = load_applications(args.input)
-    preds = _baseline_score(rows)
+    rows, ingest_stats = load_applications(args.input)
+    ingest_ms = (time.perf_counter() - t0) * 1000.0
+
+    preds, pipe = run_pipeline(rows, args.model_dir)
 
     with open(args.output, "w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(["application_id", "fraud_score", "ring_id"])
         for app_id, score, ring_id in preds:
-            writer.writerow([app_id, f"{score:.6f}", ring_id])
+            writer.writerow([app_id, scorer.format_score(score), ring_id])
 
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    total_ms = (time.perf_counter() - t0) * 1000.0
+    n = ingest_stats["rows_loaded"]
+    per_app_ms = (total_ms / n) if n else 0.0
     print(
-        f"ingested={stats['rows_loaded']} sentinel_masked={stats['sentinel_ids_masked']} "
-        f"invalid_ts={stats['invalid_ts']} elapsed_ms={elapsed_ms:.1f}",
+        f"rows={n} rings={pipe['rings']} kiosks={pipe['kiosk_devices']} "
+        f"soft_edges={pipe['used_soft_edges']} temp={int(pipe['used_temp'])} "
+        f"sentinel_masked={ingest_stats['sentinel_ids_masked']} "
+        f"ingest_ms={ingest_ms:.1f} prune_ms={pipe['prune_ms']:.1f} "
+        f"feat_ms={pipe['feat_ms']:.1f} score_ms={pipe['score_ms']:.1f} "
+        f"cluster_ms={pipe['cluster_ms']:.1f} total_ms={total_ms:.1f} "
+        f"per_app_ms={per_app_ms:.4f}",
         file=sys.stderr,
     )
 
