@@ -5,9 +5,10 @@ sparse soft app-app edges, avoiding both K_n clique blowup and arbitrary
 first-seen anchor bias. Raw bucket statistics are preserved alongside the
 pruned graph so downstream scoring sees both raw_* and pruned_* signals.
 """
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 import math
+import statistics
 from typing import Any
 
 # Default thresholds tuned for CPU-only precision/recall balance.
@@ -22,6 +23,36 @@ SOFT_MIN_WEIGHT = 0.55
 SOFT_STRONG_BRIDGE_WEIGHT = 0.75
 SOFT_BRIDGE_MAX_GAP_DAYS = 7.0
 SOFT_LEAF_MIN_WEIGHT = 0.70
+
+# Fallback Nodes 22-23 defaults when no trained model JSON supplies a "clustering" section.
+RING_MIN_SIZE = 3
+RING_THR_SOFT_NODE = 0.22
+RING_THR_LEAF = 0.25
+RING_THR_MED = 0.28
+RING_THR_CORE = 0.32
+RING_DELTA_SOFT = 0.08
+RING_ATTACH_RATIO = 0.70
+RING_MIN_HARD_RATIO = 0.50
+RING_MIN_SOFT_DENSITY = 0.50
+RING_MIN_AVG_SOFT_DEG = 2.0
+RING_STRONG_SOFT_EDGE_W = 0.80
+RING_HARD_NBR_EDGE_W = 0.75
+
+DEFAULT_UNSUP_THRESHOLDS = {
+    "min_ring_size": RING_MIN_SIZE,
+    "thr_soft_node": RING_THR_SOFT_NODE,
+    "thr_leaf_score": RING_THR_LEAF,
+    "thr_leaf_weight": SOFT_LEAF_MIN_WEIGHT,
+    "thr_med": RING_THR_MED,
+    "thr_core": RING_THR_CORE,
+    "delta_soft": RING_DELTA_SOFT,
+    "attach_ratio": RING_ATTACH_RATIO,
+    "hard_ratio_min": RING_MIN_HARD_RATIO,
+    "soft_density_min": RING_MIN_SOFT_DENSITY,
+    "avg_soft_deg_min": RING_MIN_AVG_SOFT_DEG,
+    "strong_soft_edge_weight": RING_STRONG_SOFT_EDGE_W,
+    "hard_neighbor_edge_weight": RING_HARD_NBR_EDGE_W,
+}
 
 HARD_FIELDS = (
     ("device", "device_id"),
@@ -361,34 +392,288 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
 def prune_weak_soft_leaves(
     pruned: PrunedGraph,
     min_leaf_weight: float = SOFT_LEAF_MIN_WEIGHT,
-) -> list[list[int]]:
-    """Strip degree-1 soft-only leaves below min_leaf_weight before ring emission.
+    scores: list[float] | None = None,
+    thr_leaf: float = RING_THR_LEAF,
+    active_soft_in: dict[tuple[int, int], Any] | None = None,
+) -> tuple[list[list[int]], dict[tuple[int, int], Any]]:
+    """Strip degree-1 soft-only leaves in O(V + E) using a deterministic deque.
 
-    Prevents stray weak leaves from pushing a small 3-5 node ring below
-    the Jaccard >= 0.5 evaluation threshold.
+    Never trims non-kiosk hard-linked nodes so 4-node single-anchor rings stay intact.
     """
     hard_members: set[int] = set()
     for idxs in pruned.active_buckets.values():
         hard_members.update(idxs)
 
-    active_soft = dict(pruned.kept_soft_edges)
-    changed = True
-    while changed:
-        changed = False
-        deg: Counter[int] = Counter()
-        inc: dict[int, tuple[int, int]] = {}
-        for pair in sorted(active_soft):
-            u, v = pair
-            deg[u] += 1
-            deg[v] += 1
-            inc[u] = pair
-            inc[v] = pair
-        for node in sorted(deg):
-            if node in hard_members or deg[node] != 1:
-                continue
-            pair = inc[node]
-            if active_soft[pair].weight < min_leaf_weight:
-                del active_soft[pair]
-                changed = True
+    active_soft = dict(pruned.kept_soft_edges if active_soft_in is None else active_soft_in)
+    adj_edges: dict[int, set[tuple[int, int]]] = defaultdict(set)
+    for pair in sorted(active_soft):
+        u, v = pair
+        adj_edges[u].add(pair)
+        adj_edges[v].add(pair)
 
-    return _connected_components(pruned.n_apps, pruned.active_buckets, active_soft)
+    queue: deque[int] = deque(
+        node for node in sorted(adj_edges) if node not in hard_members and len(adj_edges[node]) == 1
+    )
+    while queue:
+        node = queue.popleft()
+        if node in hard_members or len(adj_edges[node]) != 1:
+            continue
+        pair = next(iter(adj_edges[node]))
+        if pair not in active_soft:
+            continue
+        weak_weight = active_soft[pair].weight < min_leaf_weight
+        weak_score = scores is not None and scores[node] < thr_leaf
+        if not (weak_weight or weak_score):
+            continue
+        del active_soft[pair]
+        u, v = pair
+        other = v if u == node else u
+        adj_edges[node].discard(pair)
+        adj_edges[other].discard(pair)
+        if other not in hard_members and len(adj_edges[other]) == 1:
+            queue.append(other)
+
+    return _connected_components(pruned.n_apps, pruned.active_buckets, active_soft), active_soft
+
+
+def _local_subcomponents(
+    nodes: list[int],
+    active_buckets: dict[tuple[str, str], list[int]],
+    kept_soft_pairs: list[tuple[int, int]],
+    bucket_index_by_node: dict[int, list[tuple[str, str]]],
+) -> list[list[int]]:
+    """Recompute connected components strictly within one trimmed component in O(V_c + E_c)."""
+    allowed = set(nodes)
+    parent = {u: u for u in nodes}
+    comp_size = {u: 1 for u in nodes}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            return
+        if comp_size[ra] < comp_size[rb]:
+            ra, rb = rb, ra
+        parent[rb] = ra
+        comp_size[ra] += comp_size[rb]
+
+    seen_buckets: set[tuple[str, str]] = set()
+    for u in nodes:
+        for bkey in bucket_index_by_node.get(u, ()):
+            if bkey in seen_buckets:
+                continue
+            seen_buckets.add(bkey)
+            members = [m for m in active_buckets[bkey] if m in allowed]
+            for m in members[1:]:
+                union(members[0], m)
+
+    for u, v in kept_soft_pairs:
+        if u in allowed and v in allowed:
+            union(u, v)
+
+    groups: dict[int, list[int]] = defaultdict(list)
+    for u in nodes:
+        groups[find(u)].append(u)
+    subs = [sorted(m) for m in groups.values()]
+    subs.sort(key=lambda c: c[0])
+    return subs
+
+
+def extract_rings(
+    apps: list[Any],
+    pruned: PrunedGraph,
+    scores: list[float],
+    *,
+    thresholds: dict[str, Any] | None = None,
+    min_size: int | None = None,
+    thr_soft_node: float | None = None,
+    thr_leaf: float | None = None,
+    min_leaf_weight: float | None = None,
+    thr_med: float | None = None,
+    thr_core: float | None = None,
+    delta_soft: float | None = None,
+    attach_ratio: float | None = None,
+    min_hard_ratio: float | None = None,
+    min_soft_density: float | None = None,
+    min_avg_soft_deg: float | None = None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Emit deterministic ring_id labels in O(V + E) (Nodes 22-23).
+
+    Steps:
+      0. Drop weak soft-only nodes unless strongly multi-linked (>=2 edges >= strong_soft_edge_weight).
+      1. Queue-based iterative degree-1 soft-leaf trimming.
+      2. Hard-core perimeter trimming (drops low-score soft nodes loosely attached to a hard core).
+      3. Median + core_count score gate + hard/soft two-track structural gate.
+      4. Shuffle-invariant ring_id assignment sorted by smallest member application_id.
+    """
+    n = len(apps)
+    if n == 0:
+        return [], []
+    if len(scores) != n:
+        raise ValueError(f"Expected {n} scores, got {len(scores)}")
+
+    cfg = dict(DEFAULT_UNSUP_THRESHOLDS)
+    if thresholds:
+        cfg.update(thresholds)
+    min_size = int(cfg["min_ring_size"] if min_size is None else min_size)
+    thr_soft_node = float(cfg["thr_soft_node"] if thr_soft_node is None else thr_soft_node)
+    thr_leaf = float(cfg["thr_leaf_score"] if thr_leaf is None else thr_leaf)
+    min_leaf_weight = float(cfg["thr_leaf_weight"] if min_leaf_weight is None else min_leaf_weight)
+    thr_med = float(cfg["thr_med"] if thr_med is None else thr_med)
+    thr_core = float(cfg["thr_core"] if thr_core is None else thr_core)
+    delta_soft = float(cfg["delta_soft"] if delta_soft is None else delta_soft)
+    attach_ratio = float(cfg["attach_ratio"] if attach_ratio is None else attach_ratio)
+    min_hard_ratio = float(cfg["hard_ratio_min"] if min_hard_ratio is None else min_hard_ratio)
+    min_soft_density = float(cfg["soft_density_min"] if min_soft_density is None else min_soft_density)
+    min_avg_soft_deg = float(cfg["avg_soft_deg_min"] if min_avg_soft_deg is None else min_avg_soft_deg)
+    strong_soft_w = float(cfg["strong_soft_edge_weight"])
+    hard_nbr_w = float(cfg["hard_neighbor_edge_weight"])
+
+    hard_members: set[int] = set()
+    buckets_of_node: dict[int, list[tuple[str, str]]] = defaultdict(list)
+    for bkey in sorted(pruned.active_buckets):
+        idxs = pruned.active_buckets[bkey]
+        hard_members.update(idxs)
+        for i in idxs:
+            buckets_of_node[i].append(bkey)
+
+    # Step 0: Drop weak soft-only nodes unless anchored by >= 2 strong soft edges.
+    strong_soft_deg: Counter[int] = Counter()
+    for (u, v), e in pruned.kept_soft_edges.items():
+        if e.weight >= strong_soft_w:
+            strong_soft_deg[u] += 1
+            strong_soft_deg[v] += 1
+
+    dropped_soft_nodes = {
+        i
+        for i in range(n)
+        if i not in hard_members and scores[i] < thr_soft_node and strong_soft_deg[i] < 2
+    }
+    step0_soft = {
+        pair: e
+        for pair, e in pruned.kept_soft_edges.items()
+        if pair[0] not in dropped_soft_nodes and pair[1] not in dropped_soft_nodes
+    }
+
+    # Step 1: O(V + E) queue-based degree-1 soft-leaf trimming.
+    clean_comps, active_soft = prune_weak_soft_leaves(
+        pruned,
+        min_leaf_weight=min_leaf_weight,
+        scores=scores,
+        thr_leaf=thr_leaf,
+        active_soft_in=step0_soft,
+    )
+
+    comp_of = [0] * n
+    for cid, comp in enumerate(clean_comps):
+        for idx in comp:
+            comp_of[idx] = cid
+
+    comp_soft_pairs: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for pair in sorted(active_soft):
+        u, v = pair
+        if comp_of[u] == comp_of[v]:
+            comp_soft_pairs[comp_of[u]].append(pair)
+
+    # Step 2.5: Hard-core perimeter trimming (re-splits component locally if any node dropped).
+    final_candidates: list[tuple[list[int], list[tuple[int, int]]]] = []
+    for cid, comp in enumerate(clean_comps):
+        if len(comp) < min_size:
+            continue
+        pairs = comp_soft_pairs.get(cid, [])
+        hard_nodes = [i for i in comp if i in hard_members]
+        if len(hard_nodes) >= 2:
+            hard_med = float(statistics.median(scores[i] for i in hard_nodes))
+            attach_floor = max(thr_med, attach_ratio * hard_med)
+            strong_hard_nbrs: Counter[int] = Counter()
+            for u, v in pairs:
+                w = active_soft[(u, v)].weight
+                if w >= hard_nbr_w:
+                    if u in hard_members and v not in hard_members:
+                        strong_hard_nbrs[v] += 1
+                    elif v in hard_members and u not in hard_members:
+                        strong_hard_nbrs[u] += 1
+            dropped_perim = {
+                u
+                for u in comp
+                if u not in hard_members
+                and scores[u] < attach_floor
+                and strong_hard_nbrs[u] < 2
+            }
+            if dropped_perim:
+                kept_nodes = [u for u in comp if u not in dropped_perim]
+                kept_pairs = [
+                    (u, v) for (u, v) in pairs if u not in dropped_perim and v not in dropped_perim
+                ]
+                for sub in _local_subcomponents(kept_nodes, pruned.active_buckets, kept_pairs, buckets_of_node):
+                    sub_set = set(sub)
+                    sub_pairs = [(u, v) for (u, v) in kept_pairs if u in sub_set and v in sub_set]
+                    final_candidates.append((sub, sub_pairs))
+                continue
+        final_candidates.append((comp, pairs))
+
+    # Step 3: Score gate + two-track structural sanity gate.
+    accepted: list[tuple[str, list[int], dict[str, Any]]] = []
+    for comp, pairs in final_candidates:
+        k = len(comp)
+        if k < min_size:
+            continue
+
+        comp_scores = [scores[i] for i in comp]
+        med = float(statistics.median(comp_scores))
+        mean_val = sum(comp_scores) / k
+        core_count = sum(1 for s in comp_scores if s >= thr_core)
+        if med < thr_med or core_count < 2:
+            continue
+
+        hard_ratio = sum(1 for i in comp if i in hard_members) / k
+        e_soft = len(pairs)
+        soft_density = (2.0 * e_soft) / (k * (k - 1))
+        avg_soft_deg = (2.0 * e_soft) / k
+
+        passes_hard = hard_ratio >= min_hard_ratio
+        passes_soft = (
+            (soft_density >= min_soft_density or avg_soft_deg >= min_avg_soft_deg)
+            and med >= (thr_med + delta_soft)
+        )
+        if not passes_hard and not passes_soft:
+            continue
+
+        track = "hard" if passes_hard else "soft"
+        member_ids = sorted(apps[i].application_id for i in comp)
+        accepted.append(
+            (
+                member_ids[0],
+                comp,
+                {
+                    "size": k,
+                    "median_score": med,
+                    "mean_score": mean_val,
+                    "core_count": core_count,
+                    "track": track,
+                    "hard_ratio": hard_ratio,
+                    "soft_density": soft_density,
+                    "avg_soft_deg": avg_soft_deg,
+                    "member_ids": member_ids,
+                },
+            )
+        )
+
+    # Step 4: Sort by smallest application_id in each ring so IDs stay shuffle-invariant.
+    accepted.sort(key=lambda item: item[0])
+    ring_ids = [""] * n
+    summaries: list[dict[str, Any]] = []
+    for r_num, (_, comp, info) in enumerate(accepted, start=1):
+        rid = f"R{r_num:03d}"
+        for idx in comp:
+            ring_ids[idx] = rid
+        entry = {"ring_id": rid}
+        entry.update(info)
+        summaries.append(entry)
+
+    return ring_ids, summaries
