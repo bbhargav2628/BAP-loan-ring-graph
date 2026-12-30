@@ -1,0 +1,303 @@
+"""Automated human-readable ring reason-code explainer (Node 27).
+
+Produces JSON-serializable ring dossiers designed so a non-expert analyst
+can understand why any flagged ring_id exists in under 30 seconds.
+
+Can be imported by ui/app.py or run directly:
+    python src/explainer.py --input testcases/applications.csv --scores scores.csv --output explain.json
+"""
+import argparse
+from collections import Counter, defaultdict
+import csv
+import datetime as dt
+import json
+import os
+import statistics
+import sys
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+import clustering  # noqa: E402
+import run as pipeline_run  # noqa: E402
+
+_UTC_EPOCH = dt.datetime(1970, 1, 1)
+
+
+def _ts_iso(ts_min: float | None) -> str:
+    if ts_min is None:
+        return "unknown"
+    return (_UTC_EPOCH + dt.timedelta(minutes=float(ts_min))).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _max_24h_count(sorted_ts: list[float]) -> int:
+    if not sorted_ts:
+        return 0
+    best = 1
+    left = 0
+    for right in range(len(sorted_ts)):
+        while sorted_ts[right] - sorted_ts[left] > 1440.0:
+            left += 1
+        span = right - left + 1
+        if span > best:
+            best = span
+    return best
+
+
+def _fmt_duration(span_hours: float) -> str:
+    if span_hours < 1.0:
+        return f"{int(round(span_hours * 60))} minutes"
+    if span_hours < 48.0:
+        return f"{span_hours:.1f} hours"
+    return f"{span_hours / 24.0:.1f} days"
+
+
+def _short_id(val: str | None) -> str:
+    if not val:
+        return "missing"
+    return val if len(val) <= 12 else f"{val[:10]}.."
+
+
+def _build_ring_dossier(
+    ring_id: str,
+    member_idxs: list[int],
+    apps: list[Any],
+    pruned: Any,
+    scores: list[float],
+) -> dict[str, Any]:
+    members = sorted(member_idxs, key=lambda i: (apps[i].ts_min is None, apps[i].ts_min or 0.0, apps[i].application_id))
+    member_set = set(members)
+    size = len(members)
+
+    amounts = [float(apps[i].amount) for i in members if apps[i].amount is not None]
+    total_amt = sum(amounts)
+    avg_amt = (total_amt / len(amounts)) if amounts else 0.0
+    ring_scores = [float(scores[i]) for i in members]
+    med_score = float(statistics.median(ring_scores))
+    max_score = max(ring_scores)
+
+    ts_vals = sorted(float(apps[i].ts_min) for i in members if apps[i].ts_min is not None)
+    span_hours = ((ts_vals[-1] - ts_vals[0]) / 60.0) if len(ts_vals) >= 2 else 0.0
+    peak_24h = _max_24h_count(ts_vals)
+
+    dev_counts = Counter(apps[i].device_id for i in members if apps[i].device_id and apps[i].device_id not in pruned.kiosk_devices)
+    sim_counts = Counter(apps[i].sim_hash for i in members if apps[i].sim_hash)
+    pay_counts = Counter(apps[i].payout_account_hash for i in members if apps[i].payout_account_hash)
+    pin_counts = Counter(apps[i].pin_code for i in members if apps[i].pin_code)
+    ifsc_counts = Counter(apps[i].ifsc for i in members if apps[i].ifsc)
+    channels = Counter(apps[i].channel for i in members if apps[i].channel)
+
+    shared_devs = {k: c for k, c in dev_counts.items() if c >= 2}
+    shared_sims = {k: c for k, c in sim_counts.items() if c >= 2}
+    shared_pays = {k: c for k, c in pay_counts.items() if c >= 2}
+
+    soft_links = []
+    for (u, v) in sorted(pruned.kept_soft_edges):
+        if u in member_set and v in member_set:
+            soft_links.append(pruned.kept_soft_edges[(u, v)])
+
+    if shared_pays and len(dev_counts) >= max(2, len(shared_pays) + 1):
+        pattern = "Mule Payout Funnel"
+    elif shared_devs and len(sim_counts) >= max(3, len(shared_devs) + 2):
+        pattern = "SIM-Box / Device Farm"
+    elif soft_links and not (shared_devs or shared_sims or shared_pays):
+        soft_tags = {t for e in soft_links for t in getattr(e, "soft_types", ())}
+        if "name_dob_pin" in soft_tags:
+            pattern = "Synthetic Identity / Name-DOB Jitter"
+        else:
+            pattern = "Coordinated Velocity Burst"
+    elif shared_devs or shared_sims or shared_pays:
+        pattern = "Shared-Identifier Collusion Ring"
+    else:
+        pattern = "Coordinated Collusion Ring"
+
+    reasons: list[str] = []
+    if shared_pays:
+        top_p, top_c = max(shared_pays.items(), key=lambda kv: kv[1])
+        reasons.append(
+            f"{top_c}/{size} applications funnel payouts to shared account {_short_id(top_p)} "
+            f"across {len(dev_counts)} device(s) and {len(pin_counts)} PIN code(s)."
+        )
+    if shared_devs:
+        top_d, top_c = max(shared_devs.items(), key=lambda kv: kv[1])
+        reasons.append(
+            f"{top_c}/{size} applications reuse device {_short_id(top_d)} "
+            f"with {len(sim_counts)} unique SIM hash(es)."
+        )
+    if shared_sims:
+        top_s, top_c = max(shared_sims.items(), key=lambda kv: kv[1])
+        reasons.append(f"{top_c}/{size} applications share SIM hash {_short_id(top_s)}.")
+    if soft_links:
+        tag_cnt = Counter(t for e in soft_links for t in getattr(e, "soft_types", ()))
+        tag_str = ", ".join(f"{k} ({v})" for k, v in tag_cnt.most_common(3))
+        reasons.append(f"{len(soft_links)} corroborated soft link(s) inside ring: {tag_str}.")
+    if ts_vals:
+        reasons.append(
+            f"Total exposure ₹{total_amt:,.0f} across {_fmt_duration(span_hours)} "
+            f"(peak {peak_24h} apps inside 24h)."
+        )
+    if len(amounts) >= 2 and len(set(amounts)) == 1:
+        reasons.append(f"All applications request the exact same amount: ₹{amounts[0]:,.0f}.")
+    elif len(ifsc_counts) == 1 and len(pin_counts) > 1:
+        only_ifsc = next(iter(ifsc_counts))
+        reasons.append(f"All apps target one bank branch ({only_ifsc}) from {len(pin_counts)} different PIN codes.")
+
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    seen_entities: set[str] = set()
+
+    for i in members:
+        a = apps[i]
+        nodes.append(
+            {
+                "id": a.application_id,
+                "label": a.application_id,
+                "type": "app",
+                "score": round(float(scores[i]), 6),
+                "amount": float(a.amount) if a.amount is not None else 0.0,
+                "ts_iso": _ts_iso(a.ts_min),
+                "pin_code": a.pin_code or "",
+                "ifsc": a.ifsc or "",
+                "channel": a.channel or "",
+            }
+        )
+
+    for etype, counter_map, attr in (
+        ("device", shared_devs, "device_id"),
+        ("sim", shared_sims, "sim_hash"),
+        ("payout", shared_pays, "payout_account_hash"),
+    ):
+        for val in sorted(counter_map):
+            eid = f"{etype}:{val}"
+            if eid not in seen_entities:
+                seen_entities.add(eid)
+                nodes.append({"id": eid, "label": f"{etype.upper()}: {_short_id(val)}", "type": etype})
+            for i in members:
+                if getattr(apps[i], attr, None) == val:
+                    edges.append(
+                        {
+                            "source": apps[i].application_id,
+                            "target": eid,
+                            "kind": "hard",
+                            "label": f"shared_{etype}",
+                            "weight": 1.0,
+                        }
+                    )
+
+    for e in soft_links:
+        edges.append(
+            {
+                "source": apps[e.u].application_id,
+                "target": apps[e.v].application_id,
+                "kind": "soft",
+                "label": ", ".join(sorted(e.soft_types)) if getattr(e, "soft_types", None) else "soft_link",
+                "weight": round(float(getattr(e, "weight", 0.5)), 3),
+            }
+        )
+
+    timeline = [
+        {
+            "application_id": apps[i].application_id,
+            "ts_min": float(apps[i].ts_min) if apps[i].ts_min is not None else 0.0,
+            "ts_iso": _ts_iso(apps[i].ts_min),
+            "amount": float(apps[i].amount) if apps[i].amount is not None else 0.0,
+            "score": round(float(scores[i]), 6),
+            "channel": apps[i].channel or "",
+            "pin_code": apps[i].pin_code or "",
+            "ifsc": apps[i].ifsc or "",
+        }
+        for i in members
+    ]
+
+    return {
+        "ring_id": ring_id,
+        "pattern": pattern,
+        "size": size,
+        "total_amount_inr": round(total_amt, 2),
+        "avg_amount_inr": round(avg_amt, 2),
+        "median_score": round(med_score, 6),
+        "max_score": round(max_score, 6),
+        "time_start_iso": _ts_iso(ts_vals[0]) if ts_vals else "unknown",
+        "time_end_iso": _ts_iso(ts_vals[-1]) if ts_vals else "unknown",
+        "span_hours": round(span_hours, 2),
+        "peak_24h_count": peak_24h,
+        "unique_devices": len(dev_counts),
+        "unique_sims": len(sim_counts),
+        "unique_payouts": len(pay_counts),
+        "unique_pins": len(pin_counts),
+        "channels": dict(channels),
+        "top_reasons": reasons[:5],
+        "nodes": nodes,
+        "edges": edges,
+        "timeline": timeline,
+    }
+
+
+def explain_rings(
+    apps: list[Any],
+    pruned: Any,
+    scores: list[float],
+    ring_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Build analyst-ready ring dossiers sorted by total exposure then ring_id."""
+    groups: dict[str, list[int]] = defaultdict(list)
+    for i, rid in enumerate(ring_ids):
+        if rid:
+            groups[rid].append(i)
+
+    dossiers = [
+        _build_ring_dossier(rid, groups[rid], apps, pruned, scores)
+        for rid in sorted(groups)
+    ]
+    dossiers.sort(key=lambda d: (-d["total_amount_inr"], -d["median_score"], d["ring_id"]))
+    return dossiers
+
+
+def _load_scores_csv(path: str) -> tuple[dict[str, float], dict[str, str]]:
+    scores: dict[str, float] = {}
+    rings: dict[str, str] = {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            aid = row["application_id"].strip()
+            scores[aid] = float(row["fraud_score"])
+            rings[aid] = row.get("ring_id", "").strip()
+    return scores, rings
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Generate explain.json for the 30-sec Ring View UI.")
+    ap.add_argument("--input", required=True, help="applications.csv path")
+    ap.add_argument("--scores", required=True, help="scores.csv path from run.py")
+    ap.add_argument("--output", default="explain.json", help="Output JSON path")
+    args = ap.parse_args()
+
+    rows, _ = pipeline_run.load_applications(args.input)
+    apps = pipeline_run.to_app_records(rows)
+    soft_edges = pipeline_run._optional_soft_edges(rows, apps)
+    pruned = clustering.prune_identity_graph(apps, soft_edges)
+
+    score_map, ring_map = _load_scores_csv(args.scores)
+    scores = [score_map.get(a.application_id, 0.0) for a in apps]
+    ring_ids = [ring_map.get(a.application_id, "") for a in apps]
+
+    dossiers = explain_rings(apps, pruned, scores, ring_ids)
+    payload = {
+        "total_applications": len(apps),
+        "total_rings": len(dossiers),
+        "total_flagged_apps": sum(d["size"] for d in dossiers),
+        "total_exposure_inr": round(sum(d["total_amount_inr"] for d in dossiers), 2),
+        "rings": dossiers,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+    print(f"Wrote {len(dossiers)} ring dossier(s) to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
