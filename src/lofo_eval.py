@@ -13,6 +13,7 @@ from collections import defaultdict
 import csv
 import os
 import sys
+import tempfile
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +25,11 @@ if HERE not in sys.path:
 
 import generate_testcases  # noqa: E402
 import run as pipeline_run  # noqa: E402
+
+try:
+    import train_model  # noqa: E402
+except ImportError:
+    train_model = None
 
 ATTACK_FAMILIES = (
     "burner_sim_farm",
@@ -76,32 +82,74 @@ def compute_pr_auc(y_true: list[int], y_score: list[float]) -> float:
     return ap
 
 
+def compute_recall_at_fpr(
+    y_true: list[int],
+    y_score: list[float],
+    max_fpr: float = 0.02,
+) -> float:
+    """Exact Recall at FPR <= max_fpr with conservative tie handling."""
+    n_pos = sum(y_true)
+    n_neg = len(y_true) - n_pos
+    if n_pos == 0:
+        return 0.0
+    if n_neg == 0:
+        return 1.0
+    paired = sorted(zip(y_score, y_true), key=lambda x: -x[0])
+    max_fp = int(max_fpr * n_neg)
+    tp = 0
+    fp = 0
+    best_tp = 0
+    i = 0
+    n = len(paired)
+    while i < n:
+        j = i + 1
+        while j < n and paired[j][0] == paired[i][0]:
+            j += 1
+        # Evaluate threshold after including the entire tied score block
+        for k in range(i, j):
+            if paired[k][1] == 1:
+                tp += 1
+            else:
+                fp += 1
+        if fp <= max_fp:
+            best_tp = tp
+        else:
+            break
+        i = j
+    return best_tp / n_pos
+
+
 def evaluate_ring_matching(
     true_rings: dict[str, set[str]],
     pred_rings: dict[str, set[str]],
     jaccard_threshold: float = 0.5,
 ) -> dict[str, Any]:
-    """Compute per-ring best Jaccard and Ring-level Precision/Recall/F1."""
-    true_best_jaccard: dict[str, float] = {}
-    matched_pred_ids: set[str] = set()
-    tp_rings = 0
+    """Compute per-ring best Jaccard and 1-to-1 greedy Ring Precision/Recall/F1."""
+    true_best_jaccard: dict[str, float] = {tid: 0.0 for tid in sorted(true_rings)}
+    candidates: list[tuple[float, str, str]] = []
 
     for tid, tmembers in sorted(true_rings.items()):
-        best_j = 0.0
-        best_pid = None
-        for pid, pmembers in pred_rings.items():
+        for pid, pmembers in sorted(pred_rings.items()):
             inter = len(tmembers & pmembers)
             if inter == 0:
                 continue
             union = len(tmembers | pmembers)
             j = inter / union if union else 0.0
-            if j > best_j:
-                best_j = j
-                best_pid = pid
-        true_best_jaccard[tid] = best_j
-        if best_j >= jaccard_threshold and best_pid is not None:
-            tp_rings += 1
-            matched_pred_ids.add(best_pid)
+            if j > true_best_jaccard[tid]:
+                true_best_jaccard[tid] = j
+            if j >= jaccard_threshold:
+                candidates.append((j, tid, pid))
+
+    # Strict 1-to-1 greedy assignment so one merged predicted ring cannot match two true rings.
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+    matched_true_ids: set[str] = set()
+    matched_pred_ids: set[str] = set()
+    for _, tid, pid in candidates:
+        if tid in matched_true_ids or pid in matched_pred_ids:
+            continue
+        matched_true_ids.add(tid)
+        matched_pred_ids.add(pid)
+    tp_rings = len(matched_true_ids)
 
     n_true = len(true_rings)
     n_pred = len(pred_rings)
@@ -155,6 +203,7 @@ def run_lofo_eval(
     model_dir: str,
     meta_csv: str | None = None,
     jaccard_threshold: float = 0.5,
+    retrain_lofo: bool = False,
 ) -> dict[str, Any]:
     """Run full + Leave-One-Family-Out evaluation on the held-out dataset."""
     rows, _ = pipeline_run.load_applications(input_csv)
@@ -164,8 +213,9 @@ def run_lofo_eval(
     if meta_csv:
         ring_family = _load_attack_families(meta_csv)
 
-    # Fallback: recover ring_id -> attack_family from deterministic seed=42 generator if meta absent
-    if not ring_family:
+    # Fallback only for the default seed=42 testcase path when meta CSV is absent.
+    default_tc = os.path.normcase(os.path.abspath(os.path.join(ROOT_DIR, "testcases", "applications.csv")))
+    if not ring_family and os.path.normcase(os.path.abspath(input_csv)) == default_tc:
         gen_records = generate_testcases.build_dataset(seed=42)
         for rec in gen_records:
             rk = rec.get("ring_key")
@@ -186,6 +236,7 @@ def run_lofo_eval(
     overall = evaluate_ring_matching(true_rings, dict(pred_rings), jaccard_threshold=jaccard_threshold)
     overall["roc_auc"] = compute_roc_auc(y_true, y_score)
     overall["pr_auc"] = compute_pr_auc(y_true, y_score)
+    overall["recall_at_2pct_fpr"] = compute_recall_at_fpr(y_true, y_score, max_fpr=0.02)
     overall["pipeline_metrics"] = metrics
 
     # Per-family ring recall & Jaccard, plus LOFO slice (all rings except held-out family)
@@ -209,7 +260,7 @@ def run_lofo_eval(
         other_true_rings = {rid: m for rid, m in true_rings.items() if ring_family.get(rid) != fam}
         lofo_res = evaluate_ring_matching(other_true_rings, dict(lofo_pred_rings), jaccard_threshold=jaccard_threshold)
 
-        per_family[fam] = {
+        entry: dict[str, Any] = {
             "family_rings": fam_res["true_rings"],
             "family_matched": fam_res["matched_rings"],
             "family_recall": fam_res["ring_recall"],
@@ -217,6 +268,34 @@ def run_lofo_eval(
             "lofo_other_f1": lofo_res["ring_f1"],
             "lofo_other_mean_jaccard": lofo_res["mean_best_jaccard"],
         }
+        if retrain_lofo and train_model is not None:
+            with tempfile.TemporaryDirectory() as td:
+                train_model.train_and_export_models(
+                    td, seed=3030, exclude_families={fam}, verbose=False
+                )
+                rt_preds, _ = pipeline_run.run_pipeline(rows, td)
+                rt_pred_rings: dict[str, set[str]] = defaultdict(set)
+                rt_y_true: list[int] = []
+                rt_y_score: list[float] = []
+                for aid, score, rid in rt_preds:
+                    rt_y_true.append(1 if aid in app_to_ring else 0)
+                    rt_y_score.append(score)
+                    if rid:
+                        rt_pred_rings[rid].add(aid)
+                rt_fam = evaluate_ring_matching(
+                    fam_rings, dict(rt_pred_rings), jaccard_threshold=jaccard_threshold
+                )
+                rt_all = evaluate_ring_matching(
+                    true_rings, dict(rt_pred_rings), jaccard_threshold=jaccard_threshold
+                )
+                entry["true_lofo_holdout_matched"] = rt_fam["matched_rings"]
+                entry["true_lofo_holdout_recall"] = rt_fam["ring_recall"]
+                entry["true_lofo_holdout_mean_j"] = rt_fam["mean_best_jaccard"]
+                entry["true_lofo_overall_f1"] = rt_all["ring_f1"]
+                entry["true_lofo_recall_at_2pct_fpr"] = compute_recall_at_fpr(
+                    rt_y_true, rt_y_score, max_fpr=0.02
+                )
+        per_family[fam] = entry
 
     overall["per_family"] = per_family
     return overall
@@ -229,6 +308,11 @@ def main() -> int:
     ap.add_argument("--meta", default=os.path.join(ROOT_DIR, "dev", "attack_families.csv"))
     ap.add_argument("--model-dir", default=os.path.join(ROOT_DIR, "models"))
     ap.add_argument("--jaccard", type=float, default=0.50)
+    ap.add_argument(
+        "--retrain-lofo",
+        action="store_true",
+        help="Retrain models excluding each attack family to measure true unseen-family generalization",
+    )
     args = ap.parse_args()
 
     res = run_lofo_eval(
@@ -237,20 +321,29 @@ def main() -> int:
         args.model_dir,
         meta_csv=args.meta,
         jaccard_threshold=args.jaccard,
+        retrain_lofo=args.retrain_lofo,
     )
     print(
         f"Overall: rings={res['matched_rings']}/{res['true_rings']} "
         f"(pred={res['pred_rings']}) | Ring-P={res['ring_precision']:.3f} "
         f"Ring-R={res['ring_recall']:.3f} Ring-F1={res['ring_f1']:.3f} "
         f"MeanJaccard={res['mean_best_jaccard']:.3f} | "
+        f"Recall@2%FPR={res['recall_at_2pct_fpr']:.4f} "
         f"ROC-AUC={res['roc_auc']:.4f} PR-AUC={res['pr_auc']:.4f}"
     )
     for fam, fstats in res["per_family"].items():
-        print(
+        line = (
             f"  [{fam}] matched={fstats['family_matched']}/{fstats['family_rings']} "
             f"recall={fstats['family_recall']:.3f} mean_j={fstats['family_mean_jaccard']:.3f} "
             f"| LOFO_other_F1={fstats['lofo_other_f1']:.3f}"
         )
+        if "true_lofo_holdout_recall" in fstats:
+            line += (
+                f" | TRUE_LOFO holdout={fstats['true_lofo_holdout_matched']}/{fstats['family_rings']} "
+                f"(rec={fstats['true_lofo_holdout_recall']:.3f}, j={fstats['true_lofo_holdout_mean_j']:.3f}, "
+                f"R@2%FPR={fstats['true_lofo_recall_at_2pct_fpr']:.4f})"
+            )
+        print(line)
     return 0
 
 

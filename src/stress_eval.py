@@ -13,6 +13,7 @@ Usage:
     python src/stress_eval.py
 """
 import argparse
+from collections import defaultdict
 import csv
 import datetime as dt
 import os
@@ -29,6 +30,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import generate_testcases  # noqa: E402
+import lofo_eval  # noqa: E402
 import run as pipeline_run  # noqa: E402
 
 
@@ -82,27 +84,46 @@ def run_stress_suite(model_dir: str) -> dict[str, bool]:
     # 2. 10% Fraud regime (900 benign + 100 ring members across 10 rings)
     rng = random.Random(202)
     high_rows = [_make_benign_row(rng, i) for i in range(900)]
+    true_high_rings: dict[str, set[str]] = defaultdict(set)
+    true_high_apps: set[str] = set()
     idx_counter = 900
     for r_idx in range(10):
         base_t = dt.datetime(2026, 10, 1 + r_idx, 9, 0, 0)
+        rid = f"TR{r_idx:02d}"
         for m in range(10):
-            high_rows.append(
-                _make_benign_row(
-                    rng,
-                    idx_counter,
-                    device_id=f"d_high_farm_{r_idx}",
-                    payout_account_hash=f"p_high_mule_{r_idx}",
-                    pin_code="560001",
-                    ts=(base_t + dt.timedelta(minutes=5 * m)).strftime("%Y-%m-%dT%H:%M:%S"),
-                )
+            rec = _make_benign_row(
+                rng,
+                idx_counter,
+                device_id=f"d_high_farm_{r_idx}",
+                payout_account_hash=f"p_high_mule_{r_idx}",
+                pin_code="560001",
+                ts=(base_t + dt.timedelta(minutes=5 * m)).strftime("%Y-%m-%dT%H:%M:%S"),
             )
+            high_rows.append(rec)
+            true_high_rings[rid].add(rec["application_id"])
+            true_high_apps.add(rec["application_id"])
             idx_counter += 1
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "high.csv")
         _write_csv(p, high_rows)
         loaded, _ = pipeline_run.load_applications(p)
-        _, metrics = pipeline_run.run_pipeline(loaded, model_dir)
-        results["high_fraud_10pct_detected"] = (metrics["rings"] >= 8)
+        preds, metrics = pipeline_run.run_pipeline(loaded, model_dir)
+        pred_high_rings: dict[str, set[str]] = defaultdict(set)
+        y_true = []
+        y_score = []
+        for aid, sc, rid in preds:
+            y_true.append(1 if aid in true_high_apps else 0)
+            y_score.append(sc)
+            if rid:
+                pred_high_rings[rid].add(aid)
+        rm = lofo_eval.evaluate_ring_matching(dict(true_high_rings), dict(pred_high_rings), jaccard_threshold=0.5)
+        rec_2pct = lofo_eval.compute_recall_at_fpr(y_true, y_score, max_fpr=0.02)
+        results["high_fraud_10pct_detected"] = (
+            8 <= metrics["rings"] <= 12
+            and rm["matched_rings"] >= 8
+            and rm["ring_precision"] >= 0.80
+            and rec_2pct >= 0.90
+        )
 
     # 3. Timezone shift invariance (UTC Z vs +05:30 IST)
     rng = random.Random(303)
@@ -182,6 +203,46 @@ def run_stress_suite(model_dir: str) -> dict[str, bool]:
         loaded, _ = pipeline_run.load_applications(p)
         _, metrics = pipeline_run.run_pipeline(loaded, model_dir)
         results["kiosk_hub_pruned_cleanly"] = (metrics["kiosk_devices"] >= 1 and metrics["rings"] == 0)
+
+    # 7. Malformed PIN/IFSC/amount/NaN + empty & 1-row CSV resilience
+    malformed_rows = [
+        _make_benign_row(
+            rng,
+            i,
+            name="Rahul Sharma",
+            dob="1992-05-10",
+            pin_code="INVALID_PIN",
+            ifsc="BAD_IFSC",
+            amount="NaN" if i % 3 == 0 else ("-500" if i % 3 == 1 else "0"),
+            ts="2026-10-01T10:00:00Z",
+        )
+        for i in range(12)
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        p_empty = os.path.join(td, "empty.csv")
+        p_one = os.path.join(td, "one.csv")
+        p_bad = os.path.join(td, "malformed.csv")
+        _write_csv(p_empty, [])
+        _write_csv(p_one, [_make_benign_row(rng, 0)])
+        _write_csv(p_bad, malformed_rows)
+        l_empty, _ = pipeline_run.load_applications(p_empty)
+        p_e, m_e = pipeline_run.run_pipeline(l_empty, model_dir)
+        l_one, _ = pipeline_run.load_applications(p_one)
+        p_o, m_o = pipeline_run.run_pipeline(l_one, model_dir)
+        l_bad, stats_b = pipeline_run.load_applications(p_bad)
+        p_b, m_b = pipeline_run.run_pipeline(l_bad, model_dir)
+        results["malformed_and_edge_csv_safe"] = (
+            len(p_e) == 0
+            and m_e["rings"] == 0
+            and len(p_o) == 1
+            and m_o["rings"] == 0
+            and len(p_b) == 12
+            and stats_b["invalid_pin"] == 12
+            and stats_b["invalid_ifsc"] == 12
+            and stats_b["invalid_amount"] == 12
+            and m_b["rings"] == 0
+            and m_b["used_soft_edges"] == 0
+        )
 
     return results
 
