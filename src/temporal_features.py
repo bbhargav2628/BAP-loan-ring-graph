@@ -36,23 +36,35 @@ def _causal_window_counts(
     prev_gap: list[float] = [-1.0] * n
 
     for key in sorted(groups, key=lambda k: str(k)):
-        valid = [i for i in groups[key] if apps[i].ts_min is not None]
+        valid = [
+            i
+            for i in groups[key]
+            if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+        ]
         if not valid:
             continue
-        valid.sort(key=lambda i: (apps[i].ts_min, apps[i].application_id, i))
+        valid.sort(key=lambda i: (float(apps[i].ts_min), apps[i].application_id, i))
         ts_list = [float(apps[i].ts_min) for i in valid]
 
         for pos in range(1, len(valid)):
             prev_gap[valid[pos]] = max(0.0, ts_list[pos] - ts_list[pos - 1])
+        # Symmetric 0.0 gap for tied timestamps (order-independent)
+        for pos in range(len(valid) - 1):
+            if ts_list[pos] == ts_list[pos + 1]:
+                prev_gap[valid[pos]] = 0.0
 
         for label, win_min in WINDOWS_MIN:
             out = counts[label]
             left = 0
-            for right in range(len(valid)):
-                cur_ts = ts_list[right]
+            right_end = 0
+            m = len(valid)
+            for pos in range(m):
+                cur_ts = ts_list[pos]
                 while cur_ts - ts_list[left] > win_min:
                     left += 1
-                out[valid[right]] = float(right - left)
+                while right_end + 1 < m and ts_list[right_end + 1] <= cur_ts:
+                    right_end += 1
+                out[valid[pos]] = float(right_end - left)
 
     return counts, prev_gap
 
@@ -94,8 +106,7 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
             comp_of[idx] = cid
             comp_groups[cid].append(idx)
 
-    for a in apps:
-        i = a.idx
+    for i, a in enumerate(apps):
         if a.pin_code:
             pin_groups[a.pin_code].append(i)
         if a.ifsc:
@@ -110,7 +121,11 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
     for cid in range(len(pruned.components)):
         members = comp_groups[cid]
         k = len(members)
-        ts_vals = sorted(float(apps[i].ts_min) for i in members if apps[i].ts_min is not None)
+        ts_vals = sorted(
+            float(apps[i].ts_min)
+            for i in members
+            if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+        )
         if len(ts_vals) >= 2:
             span_hours = max(0.0, (ts_vals[-1] - ts_vals[0]) / 60.0)
             gaps = [ts_vals[p] - ts_vals[p - 1] for p in range(1, len(ts_vals))]
@@ -125,12 +140,22 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
 
         peak_24h_share = _max_24h_share(ts_vals, k)
         odd_cnt = sum(
-            1 for i in members if apps[i].ts_min is not None and (int(apps[i].ts_min // 60) % 24) < 6
+            1
+            for i in members
+            if apps[i].ts_min is not None
+            and math.isfinite(float(apps[i].ts_min))
+            and (int(float(apps[i].ts_min) // 60) % 24) < 6
         )
         valid_ts_cnt = len(ts_vals)
         odd_ratio = (odd_cnt / valid_ts_cnt) if valid_ts_cnt else 0.0
 
-        amts = [float(apps[i].amount) for i in members if apps[i].amount is not None and apps[i].amount >= 0.0]
+        amts = [
+            float(apps[i].amount)
+            for i in members
+            if apps[i].amount is not None
+            and math.isfinite(float(apps[i].amount))
+            and float(apps[i].amount) >= 0.0
+        ]
         if len(amts) >= 2:
             mean_amt = sum(amts) / len(amts)
             var_amt = sum((x - mean_amt) ** 2 for x in amts) / len(amts)
@@ -143,7 +168,11 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
             amt_unique_ratio = 1.0 if amts else 0.0
 
         pins = [apps[i].pin_code for i in members if apps[i].pin_code]
-        dom_pin = Counter(pins).most_common(1)[0][0] if pins else None
+        if pins:
+            pin_cnt = Counter(pins)
+            dom_pin = min(pin_cnt.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        else:
+            dom_pin = None
         comp_dom_pin.append(dom_pin)
 
         pin_ifsc_pairs = {
@@ -171,18 +200,21 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
         )
 
     features: list[dict[str, float]] = []
-    for a in apps:
-        i = a.idx
+    for i, a in enumerate(apps):
         cid = comp_of[i]
         cs = comp_stats[cid]
 
-        if a.ts_min is not None:
-            hour_utc = int(a.ts_min // 60) % 24
+        if a.ts_min is not None and math.isfinite(float(a.ts_min)):
+            hour_utc = int(float(a.ts_min) // 60) % 24
             odd_hour = 1.0 if hour_utc < 6 else 0.0
         else:
             odd_hour = 0.0
 
-        amt = float(a.amount) if (a.amount is not None and a.amount >= 0.0) else -1.0
+        amt = (
+            float(a.amount)
+            if (a.amount is not None and math.isfinite(float(a.amount)) and float(a.amount) >= 0.0)
+            else -1.0
+        )
         amount_log = math.log1p(amt) if amt >= 0.0 else 0.0
         round_1k = 1.0 if (amt >= 1000.0 and amt % 1000.0 == 0.0) else 0.0
         round_5k = 1.0 if (amt >= 5000.0 and amt % 5000.0 == 0.0) else 0.0

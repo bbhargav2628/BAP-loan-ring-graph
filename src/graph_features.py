@@ -62,7 +62,13 @@ def extract_graph_features(apps: list[Any], pruned: PrunedGraph) -> list[dict[st
     soft_w_cnt = [0] * n
     comp_soft_edges: Counter[int] = Counter()
     for (u, v) in sorted(pruned.kept_soft_edges):
-        w = float(pruned.kept_soft_edges[(u, v)].weight)
+        raw_w = pruned.kept_soft_edges[(u, v)].weight
+        try:
+            w = float(raw_w)
+        except (TypeError, ValueError):
+            w = 0.0
+        if not math.isfinite(w) or w < 0.0:
+            w = 0.0
         soft_w_sum[u] += w
         soft_w_sum[v] += w
         soft_w_cnt[u] += 1
@@ -77,7 +83,8 @@ def extract_graph_features(apps: list[Any], pruned: PrunedGraph) -> list[dict[st
     # Excess (k - 1) links per active bucket summed per component for density proxy.
     comp_excess_entities: Counter[int] = Counter()
     for _, idxs in pruned.active_buckets.items():
-        comp_excess_entities[comp_id_of[idxs[0]]] += len(idxs) - 1
+        if idxs:
+            comp_excess_entities[comp_id_of[idxs[0]]] += len(idxs) - 1
 
     # --- Node 14: Bipartite fan-out / fan-in strictly on non-kiosk active buckets ---
     dev_fan: dict[str, tuple[int, int, int]] = {}
@@ -171,8 +178,7 @@ def extract_graph_features(apps: list[Any], pruned: PrunedGraph) -> list[dict[st
     nbr_sets = {i: set(pruned.soft_adj.get(i, ())) for i in range(n)}
 
     features: list[dict[str, float]] = []
-    for a in apps:
-        i = a.idx
+    for i, a in enumerate(apps):
         ns = pruned.node_stats[i]
         cs = comp_stats[comp_id_of[i]]
 
