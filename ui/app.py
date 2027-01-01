@@ -124,7 +124,16 @@ let activeId = DATA.rings.length ? DATA.rings[0].ring_id : null;
 
 const COLOR = { app: "#38bdf8", device: "#fbbf24", sim: "#a78bfa", payout: "#fb7185" };
 
-function fmtINR(n) { return "₹" + Math.round(n).toLocaleString("en-IN"); }
+function fmtINR(n) { return "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN"); }
+
+function escHtml(v) {
+  return String(v == null ? "" : v)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 document.getElementById("topStats").innerHTML =
   `<span>Apps: <b>${DATA.total_applications.toLocaleString()}</b></span>` +
@@ -143,13 +152,13 @@ function renderList() {
     return;
   }
   list.innerHTML = filtered.map(r => `
-    <div class="ring-item ${r.ring_id === activeId ? 'active' : ''}" onclick="selectRing('${r.ring_id}')">
+    <div class="ring-item ${r.ring_id === activeId ? 'active' : ''}" data-ring-id="${escHtml(r.ring_id)}">
       <div class="row">
-        <span class="id">${r.ring_id}</span>
+        <span class="id">${escHtml(r.ring_id)}</span>
         <span class="amt">${fmtINR(r.total_amount_inr)}</span>
       </div>
-      <div class="meta">${r.size} apps &middot; ${r.pattern}</div>
-      <div class="meta">Median score: ${r.median_score.toFixed(3)} &middot; Peak 24h: ${r.peak_24h_count}</div>
+      <div class="meta">${Number(r.size)} apps &middot; ${escHtml(r.pattern)}</div>
+      <div class="meta">Median score: ${Number(r.median_score).toFixed(3)} &middot; Peak 24h: ${Number(r.peak_24h_count)}</div>
     </div>
   `).join("");
 }
@@ -162,16 +171,16 @@ function selectRing(rid) {
   document.getElementById("detail").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <div>
-        <h2 style="margin:0;font-size:22px;">${r.ring_id} &nbsp;<span class="badge">${r.pattern}</span></h2>
-        <div style="color:var(--muted);font-size:12px;margin-top:4px;">${r.time_start_iso} &rarr; ${r.time_end_iso}</div>
+        <h2 style="margin:0;font-size:22px;">${escHtml(r.ring_id)} &nbsp;<span class="badge">${escHtml(r.pattern)}</span></h2>
+        <div style="color:var(--muted);font-size:12px;margin-top:4px;">${escHtml(r.time_start_iso)} &rarr; ${escHtml(r.time_end_iso)}</div>
       </div>
     </div>
     <div class="kpi-grid">
-      <div class="kpi"><div class="lbl">Ring Size</div><div class="val">${r.size}</div></div>
+      <div class="kpi"><div class="lbl">Ring Size</div><div class="val">${Number(r.size)}</div></div>
       <div class="kpi"><div class="lbl">₹ at Risk</div><div class="val" style="color:var(--danger)">${fmtINR(r.total_amount_inr)}</div></div>
-      <div class="kpi"><div class="lbl">Median Score</div><div class="val" style="color:var(--warn)">${r.median_score.toFixed(3)}</div></div>
-      <div class="kpi"><div class="lbl">Span (Hours)</div><div class="val">${r.span_hours}h</div></div>
-      <div class="kpi"><div class="lbl">Peak in 24h</div><div class="val" style="color:var(--ok)">${r.peak_24h_count}</div></div>
+      <div class="kpi"><div class="lbl">Median Score</div><div class="val" style="color:var(--warn)">${Number(r.median_score).toFixed(3)}</div></div>
+      <div class="kpi"><div class="lbl">Span (Hours)</div><div class="val">${Number(r.span_hours)}h</div></div>
+      <div class="kpi"><div class="lbl">Peak in 24h</div><div class="val" style="color:var(--ok)">${Number(r.peak_24h_count)}</div></div>
     </div>
     <div class="split">
       <div class="box">
@@ -188,25 +197,25 @@ function selectRing(rid) {
       </div>
       <div class="box">
         <h2>Why Was This Ring Flagged?</h2>
-        <ul class="reasons">${r.top_reasons.map(t => `<li>${t}</li>`).join("")}</ul>
+        <ul class="reasons">${r.top_reasons.map(t => `<li>${escHtml(t)}</li>`).join("")}</ul>
         <h2 style="margin-top:16px;">Submission Burst Timeline</h2>
         <svg id="timeline" viewBox="0 0 420 140"></svg>
       </div>
     </div>
     <div class="box">
-      <h2>Ring Applications (${r.size})</h2>
+      <h2>Ring Applications (${Number(r.size)})</h2>
       <table>
         <thead><tr><th>App ID</th><th>Timestamp (UTC)</th><th>Amount</th><th>Score</th><th>PIN</th><th>IFSC</th><th>Channel</th></tr></thead>
         <tbody>
           ${r.timeline.map(t => `
             <tr>
-              <td><b>${t.application_id}</b></td>
-              <td>${t.ts_iso}</td>
+              <td><b>${escHtml(t.application_id)}</b></td>
+              <td>${escHtml(t.ts_iso)}</td>
               <td>${fmtINR(t.amount)}</td>
-              <td>${t.score.toFixed(4)}</td>
-              <td>${t.pin_code}</td>
-              <td>${t.ifsc}</td>
-              <td>${t.channel}</td>
+              <td>${Number(t.score).toFixed(4)}</td>
+              <td>${escHtml(t.pin_code)}</td>
+              <td>${escHtml(t.ifsc)}</td>
+              <td>${escHtml(t.channel)}</td>
             </tr>
           `).join("")}
         </tbody>
@@ -240,14 +249,14 @@ function drawGraph(r) {
     if (!a || !b) return;
     const stroke = e.kind === "hard" ? "#64748b" : "#fbbf24";
     const dash = e.kind === "soft" ? 'stroke-dasharray="5,4"' : "";
-    html += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-width="${e.kind === 'hard' ? 1.8 : 1.5}" ${dash}><title>${e.label} (w=${e.weight})</title></line>`;
+    html += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-width="${e.kind === 'hard' ? 1.8 : 1.5}" ${dash}><title>${escHtml(e.label)} (w=${Number(e.weight)})</title></line>`;
   });
   r.nodes.forEach(n => {
     const p = pos[n.id];
     const rad = n.type === "app" ? 11 : 14;
-    html += `<circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${COLOR[n.type] || '#94a3b8'}" stroke="#0f172a" stroke-width="2"><title>${n.label}${n.score !== undefined ? ' | score=' + n.score.toFixed(3) : ''}</title></circle>`;
+    html += `<circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${COLOR[n.type] || '#94a3b8'}" stroke="#0f172a" stroke-width="2"><title>${escHtml(n.label)}${n.score !== undefined ? ' | score=' + Number(n.score).toFixed(3) : ''}</title></circle>`;
     const dy = n.type === "app" ? -16 : 26;
-    html += `<text x="${p.x}" y="${p.y + dy}" fill="#cbd5e1" font-size="9.5" text-anchor="middle">${n.label}</text>`;
+    html += `<text x="${p.x}" y="${p.y + dy}" fill="#cbd5e1" font-size="9.5" text-anchor="middle">${escHtml(n.label)}</text>`;
   });
   svg.innerHTML = html;
 }
@@ -265,12 +274,17 @@ function drawTimeline(r) {
     const x = 28 + ((p.ts_min - tMin) / span) * 364;
     const h = 14 + (p.amount / aMax) * 82;
     const y = 115 - h;
-    html += `<rect x="${x - 4}" y="${y}" width="8" height="${h}" rx="2" fill="#38bdf8" opacity="0.88"><title>${p.application_id} · ${p.ts_iso} · ${fmtINR(p.amount)}</title></rect>`;
+    html += `<rect x="${x - 4}" y="${y}" width="8" height="${h}" rx="2" fill="#38bdf8" opacity="0.88"><title>${escHtml(p.application_id)} · ${escHtml(p.ts_iso)} · ${fmtINR(p.amount)}</title></rect>`;
   });
-  html += `<text x="22" y="132" fill="#94a3b8" font-size="9">${pts[0].ts_iso.slice(5, 16)}</text>`;
-  html += `<text x="398" y="132" fill="#94a3b8" font-size="9" text-anchor="end">${pts[pts.length - 1].ts_iso.slice(5, 16)}</text>`;
+  html += `<text x="22" y="132" fill="#94a3b8" font-size="9">${escHtml(pts[0].ts_iso.slice(5, 16))}</text>`;
+  html += `<text x="398" y="132" fill="#94a3b8" font-size="9" text-anchor="end">${escHtml(pts[pts.length - 1].ts_iso.slice(5, 16))}</text>`;
   svg.innerHTML = html;
 }
+
+document.getElementById("ringList").addEventListener("click", (ev) => {
+  const item = ev.target.closest(".ring-item");
+  if (item && item.dataset.ringId) selectRing(item.dataset.ringId);
+});
 
 renderList();
 if (activeId) selectRing(activeId);
@@ -298,11 +312,32 @@ def build_payload(input_csv: str, scores_csv: str) -> dict:
     }
 
 
+def _safe_json_for_html(payload: dict) -> str:
+    """Serialize JSON safely for inline <script> embedding (prevents </script> XSS breakout)."""
+    raw = json.dumps(payload, ensure_ascii=True)
+    return (
+        raw.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def render_dashboard_html(payload: dict) -> str:
+    return HTML_PAGE.replace("__PAYLOAD__", _safe_json_for_html(payload))
+
+
 def make_handler(rendered_html: bytes):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';",
+            )
             self.send_header("Content-Length", str(len(rendered_html)))
             self.end_headers()
             self.wfile.write(rendered_html)
@@ -318,10 +353,18 @@ def main():
     ap.add_argument("--scores", required=True, help="Path to scores.csv generated by run.py")
     ap.add_argument("--port", type=int, default=8501)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--static-out", default="", help="Optional path to export standalone HTML without starting server")
     args = ap.parse_args()
 
     payload = build_payload(args.input, args.scores)
-    rendered = HTML_PAGE.replace("__PAYLOAD__", json.dumps(payload)).encode("utf-8")
+    rendered_str = render_dashboard_html(payload)
+    if args.static_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.static_out)), exist_ok=True)
+        with open(args.static_out, "w", encoding="utf-8") as f:
+            f.write(rendered_str)
+        print(f"Wrote static Ring View HTML ({payload['total_rings']} rings) to {args.static_out}")
+        return
+    rendered = rendered_str.encode("utf-8")
 
     server = HTTPServer(("127.0.0.1", args.port), make_handler(rendered))
     url = f"http://127.0.0.1:{args.port}"

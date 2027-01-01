@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 import csv
 import datetime as dt
 import json
+import math
 import os
 import statistics
 import sys
@@ -32,7 +33,16 @@ _UTC_EPOCH = dt.datetime(1970, 1, 1)
 def _ts_iso(ts_min: float | None) -> str:
     if ts_min is None:
         return "unknown"
-    return (_UTC_EPOCH + dt.timedelta(minutes=float(ts_min))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        fv = float(ts_min)
+    except (TypeError, ValueError):
+        return "unknown"
+    if not math.isfinite(fv):
+        return "unknown"
+    try:
+        return (_UTC_EPOCH + dt.timedelta(minutes=fv)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, ValueError):
+        return "unknown"
 
 
 def _max_24h_count(sorted_ts: list[float]) -> int:
@@ -74,14 +84,25 @@ def _build_ring_dossier(
     member_set = set(members)
     size = len(members)
 
-    amounts = [float(apps[i].amount) for i in members if apps[i].amount is not None]
+    amounts = [
+        float(apps[i].amount)
+        for i in members
+        if apps[i].amount is not None and math.isfinite(float(apps[i].amount)) and float(apps[i].amount) >= 0.0
+    ]
     total_amt = sum(amounts)
     avg_amt = (total_amt / len(amounts)) if amounts else 0.0
-    ring_scores = [float(scores[i]) for i in members]
-    med_score = float(statistics.median(ring_scores))
-    max_score = max(ring_scores)
+    ring_scores = [
+        float(scores[i]) if (scores[i] is not None and math.isfinite(float(scores[i]))) else 0.0
+        for i in members
+    ]
+    med_score = float(statistics.median(ring_scores)) if ring_scores else 0.0
+    max_score = max(ring_scores) if ring_scores else 0.0
 
-    ts_vals = sorted(float(apps[i].ts_min) for i in members if apps[i].ts_min is not None)
+    ts_vals = sorted(
+        float(apps[i].ts_min)
+        for i in members
+        if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+    )
     span_hours = ((ts_vals[-1] - ts_vals[0]) / 60.0) if len(ts_vals) >= 2 else 0.0
     peak_24h = _max_24h_count(ts_vals)
 
@@ -118,23 +139,24 @@ def _build_ring_dossier(
 
     reasons: list[str] = []
     if shared_pays:
-        top_p, top_c = max(shared_pays.items(), key=lambda kv: kv[1])
+        top_p, top_c = min(shared_pays.items(), key=lambda kv: (-kv[1], kv[0]))
         reasons.append(
             f"{top_c}/{size} applications funnel payouts to shared account {_short_id(top_p)} "
             f"across {len(dev_counts)} device(s) and {len(pin_counts)} PIN code(s)."
         )
     if shared_devs:
-        top_d, top_c = max(shared_devs.items(), key=lambda kv: kv[1])
+        top_d, top_c = min(shared_devs.items(), key=lambda kv: (-kv[1], kv[0]))
         reasons.append(
             f"{top_c}/{size} applications reuse device {_short_id(top_d)} "
             f"with {len(sim_counts)} unique SIM hash(es)."
         )
     if shared_sims:
-        top_s, top_c = max(shared_sims.items(), key=lambda kv: kv[1])
+        top_s, top_c = min(shared_sims.items(), key=lambda kv: (-kv[1], kv[0]))
         reasons.append(f"{top_c}/{size} applications share SIM hash {_short_id(top_s)}.")
     if soft_links:
         tag_cnt = Counter(t for e in soft_links for t in getattr(e, "soft_types", ()))
-        tag_str = ", ".join(f"{k} ({v})" for k, v in tag_cnt.most_common(3))
+        top_tags = sorted(tag_cnt.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        tag_str = ", ".join(f"{k} ({v})" for k, v in top_tags)
         reasons.append(f"{len(soft_links)} corroborated soft link(s) inside ring: {tag_str}.")
     if ts_vals:
         reasons.append(
@@ -262,10 +284,20 @@ def _load_scores_csv(path: str) -> tuple[dict[str, float], dict[str, str]]:
     scores: dict[str, float] = {}
     rings: dict[str, str] = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            aid = row["application_id"].strip()
-            scores[aid] = float(row["fraud_score"])
-            rings[aid] = row.get("ring_id", "").strip()
+        reader = csv.DictReader(f)
+        fieldnames = set(reader.fieldnames or ())
+        if "application_id" not in fieldnames or "fraud_score" not in fieldnames:
+            raise ValueError("scores CSV must contain 'application_id' and 'fraud_score' columns")
+        for row in reader:
+            aid = (row.get("application_id") or "").strip()
+            if not aid:
+                continue
+            try:
+                sc = float((row.get("fraud_score") or "").strip())
+            except ValueError:
+                sc = 0.0
+            scores[aid] = sc if math.isfinite(sc) else 0.0
+            rings[aid] = (row.get("ring_id") or "").strip()
     return scores, rings
 
 

@@ -31,7 +31,7 @@ FIRST_NAMES = [
     "Krishna", "Ishaan", "Rohan", "Rahul", "Amit", "Suresh", "Vikram", "Manoj",
     "Ajay", "Gaurav", "Imran", "Farhan", "Ananya", "Diya", "Priya", "Neha",
     "Kavya", "Pooja", "Rupali", "Meena", "Nisha", "Fatima", "Anjali", "Deepa",
-    "Lakshmi", "Sneha", "Shreya", "Ritu", "Kiran", "Pooja", "Sunita", "Reena",
+    "Lakshmi", "Sneha", "Shreya", "Ritu", "Kiran", "Komal", "Sunita", "Reena",
 ]
 
 LAST_NAMES = [
@@ -265,7 +265,7 @@ ATTACK_BUILDERS = [
 ]
 
 
-def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int = 5):
+def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int = 5, include_kiosk: bool = False):
     rng = random.Random(seed)
     records = []
 
@@ -297,6 +297,15 @@ def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int 
         for _ in range(6):
             r = make_legitimate_app(rng, shared_pin=pin, shared_ifsc=common_ifsc)
             r["name"] = common_name
+            records.append(r)
+
+    if include_kiosk:
+        kiosk_dev = hex_id(rng, "d_kiosk_")
+        for k in range(24):
+            r = make_legitimate_app(rng, shared_device=kiosk_dev)
+            r["ts_dt"] = START_DT + dt.timedelta(days=k * 3 + rng.randint(0, 1), hours=rng.randint(10, 18))
+            r["channel"] = "web"
+            r["attack_family"] = "benign_kiosk"
             records.append(r)
 
     # 3. Fill remaining rows up to exact total_rows (5,000) with legitimate background borrowers
@@ -352,9 +361,10 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out-dir", default="testcases")
     ap.add_argument("--meta-out", default="dev/attack_families.csv")
+    ap.add_argument("--include-kiosk", action="store_true", help="Inject a benign CSC kiosk device hard negative")
     args = ap.parse_args()
 
-    records = build_dataset(seed=args.seed)
+    records = build_dataset(seed=args.seed, include_kiosk=args.include_kiosk)
     total, ring_count = write_outputs(records, args.out_dir, args.meta_out)
     pct = 100.0 * ring_count / total
     print(f"Generated {total} applications ({ring_count} ring members = {pct:.2f}%) in {args.out_dir}/")
