@@ -113,7 +113,11 @@ def is_benign_kiosk_device_bucket(apps: list[Any], idxs: list[int]) -> bool:
     if k < KIOSK_MIN_SIZE:
         return False
 
-    ts_vals = sorted(apps[i].ts_min for i in idxs if apps[i].ts_min is not None)
+    ts_vals = sorted(
+        float(apps[i].ts_min)
+        for i in idxs
+        if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+    )
     if len(ts_vals) < 2:
         return False
     span_days = (ts_vals[-1] - ts_vals[0]) / 1440.0
@@ -293,11 +297,11 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
 
     # 1. Build exact bipartite entity buckets directly from normalized app fields.
     raw_buckets: dict[tuple[str, str], list[int]] = defaultdict(list)
-    for app in apps:
+    for i, app in enumerate(apps):
         for tag, attr in HARD_FIELDS:
             val = getattr(app, attr, None)
             if val:
-                raw_buckets[(tag, val)].append(app.idx)
+                raw_buckets[(tag, val)].append(i)
 
     for key in sorted(raw_buckets):
         idxs = sorted(raw_buckets[key])
@@ -323,7 +327,11 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
     for pair in sorted(soft_only):
         e = soft_only[pair]
         u, v = pair
-        if e.weight < SOFT_MIN_WEIGHT:
+        try:
+            w = float(e.weight)
+        except (TypeError, ValueError):
+            w = math.nan
+        if not math.isfinite(w) or w < SOFT_MIN_WEIGHT:
             result.dropped_soft_edges[pair] = e
             continue
         nu, nv = raw_soft_nbrs[u], raw_soft_nbrs[v]
@@ -346,8 +354,13 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
             same_pin = bool(a.pin_code and b.pin_code and a.pin_code == b.pin_code)
             same_ifsc = bool(a.ifsc and b.ifsc and a.ifsc == b.ifsc)
             gap_days = (
-                abs(a.ts_min - b.ts_min) / 1440.0
-                if (a.ts_min is not None and b.ts_min is not None)
+                abs(float(a.ts_min) - float(b.ts_min)) / 1440.0
+                if (
+                    a.ts_min is not None
+                    and b.ts_min is not None
+                    and math.isfinite(float(a.ts_min))
+                    and math.isfinite(float(b.ts_min))
+                )
                 else float("inf")
             )
             if (not same_pin and not same_ifsc) or gap_days > SOFT_BRIDGE_MAX_GAP_DAYS:
@@ -373,8 +386,7 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
         dropped_bridge_cnt[u] += 1
         dropped_bridge_cnt[v] += 1
 
-    for app in apps:
-        i = app.idx
+    for i, app in enumerate(apps):
         result.node_stats.append(
             {
                 "attached_to_kiosk_device": 1.0 if (app.device_id in result.kiosk_devices) else 0.0,
@@ -518,6 +530,7 @@ def extract_rings(
         return [], []
     if len(scores) != n:
         raise ValueError(f"Expected {n} scores, got {len(scores)}")
+    scores = [float(s) if (s is not None and math.isfinite(float(s))) else 0.0 for s in scores]
 
     cfg = dict(DEFAULT_UNSUP_THRESHOLDS)
     if thresholds:
@@ -593,7 +606,10 @@ def extract_rings(
             hard_med = float(statistics.median(scores[i] for i in hard_nodes))
             attach_floor = max(thr_med, attach_ratio * hard_med)
             strong_hard_nbrs: Counter[int] = Counter()
+            comp_soft_deg: Counter[int] = Counter()
             for u, v in pairs:
+                comp_soft_deg[u] += 1
+                comp_soft_deg[v] += 1
                 w = active_soft[(u, v)].weight
                 if w >= hard_nbr_w:
                     if u in hard_members and v not in hard_members:
@@ -606,6 +622,7 @@ def extract_rings(
                 if u not in hard_members
                 and scores[u] < attach_floor
                 and strong_hard_nbrs[u] < 2
+                and not (scores[u] >= thr_med and comp_soft_deg[u] >= 3)
             }
             if dropped_perim:
                 kept_nodes = [u for u in comp if u not in dropped_perim]
