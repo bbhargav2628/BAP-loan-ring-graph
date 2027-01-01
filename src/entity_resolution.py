@@ -10,6 +10,7 @@ Pure Python standard library only; strictly deterministic and O(N) on realistic 
 from collections import defaultdict
 from dataclasses import dataclass, field
 import datetime as dt
+import math
 import re
 from typing import Any
 
@@ -77,10 +78,11 @@ def clean_identifier(value: str | None) -> str | None:
 
 def parse_utc_minutes(value: Any) -> float | None:
     """Normalize an ISO timestamp, datetime, or float minute value to UTC epoch minutes."""
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        fv = float(value)
+        return fv if math.isfinite(fv) else None
     if isinstance(value, dt.datetime):
         parsed = value
     elif isinstance(value, str):
@@ -129,6 +131,8 @@ def indian_phonetic_token(token: str) -> str:
     if not token:
         return ""
     s = token.lower()
+    # Fold single-char equivalents that precede 'h' (e.g. qh -> kh -> k) before digraphs
+    s = s.replace("q", "k")
     # Multi-char digraphs first
     replacements = (
         ("sh", "s"),
@@ -320,7 +324,11 @@ def link_hard_ids(
                 buckets[val].append(idx)
 
         for val in sorted(buckets):
-            members = buckets[val]
+            # Canonicalize by application_id so star-anchor selection is shuffle-invariant
+            members = sorted(
+                buckets[val],
+                key=lambda i: (str(_get_attr(apps[i], "application_id", "")), i),
+            )
             if len(members) < 2:
                 continue
             # Cap quadratic clique emission on mega-kiosks; clustering.py handles full buckets.
@@ -365,6 +373,7 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
         return edges
 
     # Precompute normalized attributes once in O(N)
+    app_ids: list[str] = []
     names: list[str] = []
     phons: list[str] = []
     dobs: list[int | None] = []
@@ -377,6 +386,7 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
     burst_buckets: dict[tuple[str, str, int], list[int]] = defaultdict(list)
 
     for idx, app in enumerate(apps):
+        app_ids.append(str(_get_attr(app, "application_id", "")))
         raw_name = _get_attr(app, "name_clean", None)
         if raw_name is None:
             raw_name = _get_attr(app, "name", "")
@@ -398,7 +408,11 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
         ifscs.append(ifsc)
 
         amt_raw = _get_attr(app, "amount", None)
-        amt = float(amt_raw) if isinstance(amt_raw, (int, float)) else None
+        if isinstance(amt_raw, (int, float)) and not isinstance(amt_raw, bool):
+            amt_f = float(amt_raw)
+            amt = amt_f if (math.isfinite(amt_f) and amt_f >= 0.0) else None
+        else:
+            amt = None
         amounts.append(amt)
 
         ts_raw = _get_attr(app, "ts_min", None)
@@ -420,7 +434,7 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
         if len(members) < 2:
             continue
         # Sort by dob_days so sliding window avoids O(k^2) on large PIN buckets
-        members.sort(key=lambda i: (dobs[i] or 0, i))
+        members.sort(key=lambda i: (dobs[i] or 0, app_ids[i], i))
         for pos_i in range(len(members)):
             u = members[pos_i]
             dob_u = dobs[u]
@@ -458,7 +472,7 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
         members = burst_buckets[bkey]
         if len(members) < 2:
             continue
-        members.sort(key=lambda i: (ts_mins[i] or 0.0, i))
+        members.sort(key=lambda i: (ts_mins[i] or 0.0, app_ids[i], i))
         for pos_i in range(len(members)):
             u = members[pos_i]
             ts_u = ts_mins[u]
