@@ -12,6 +12,7 @@ Wires Node 7 (defensive CSV ingest) through:
     python run.py --input applications.csv --output scores.csv
 """
 import argparse
+import copy
 import csv
 from dataclasses import dataclass
 import datetime as dt
@@ -147,7 +148,7 @@ def _parse_amount(value: str | None) -> float | None:
         amount = float(text)
     except ValueError:
         return None
-    if not math.isfinite(amount) or amount < 0:
+    if not math.isfinite(amount) or amount <= 0.0:
         return None
     return amount
 
@@ -218,6 +219,7 @@ def load_applications(path: str) -> tuple[list[dict], dict]:
             pin_valid = bool(pin_code and PIN_RE.match(pin_code))
             if not pin_valid:
                 stats["invalid_pin"] += 1
+                pin_code = None
 
             device_id, d_masked = _clean_identifier(get(raw_row, "device_id"))
             sim_hash, s_masked = _clean_identifier(get(raw_row, "sim_hash"))
@@ -229,6 +231,7 @@ def load_applications(path: str) -> tuple[list[dict], dict]:
             ifsc_valid = bool(ifsc and IFSC_RE.match(ifsc))
             if not ifsc_valid:
                 stats["invalid_ifsc"] += 1
+                ifsc = None
 
             amount = _parse_amount(get(raw_row, "amount"))
             if amount is None:
@@ -369,11 +372,21 @@ def _normalize_soft_edges(
 
         if u_idx == v_idx:
             continue
+        raw_w = getattr(edge, "weight", 0.0)
+        try:
+            w = float(raw_w)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(w) or w <= 0.0:
+            continue
+
         key = (u_idx, v_idx) if u_idx < v_idx else (v_idx, u_idx)
-        edge.u, edge.v = key
         prev = cleaned.get(key)
-        if prev is None or edge.weight > prev.weight:
-            cleaned[key] = edge
+        if prev is None or w > prev.weight:
+            cloned = copy.copy(edge)
+            cloned.u, cloned.v = key
+            cloned.weight = w
+            cleaned[key] = cloned
 
     return cleaned
 
@@ -401,7 +414,13 @@ def _optional_temporal_features(apps: list[AppRecord], pruned: clustering.Pruned
     for d in raw:
         clean_d = {}
         for k, v in d.items():
-            fv = float(v) if v is not None else math.nan
+            if v is None or isinstance(v, bool):
+                fv = math.nan
+            else:
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    fv = math.nan
             clean_d[k] = fv if math.isfinite(fv) else math.nan
         sanitized.append(clean_d)
     return sanitized
