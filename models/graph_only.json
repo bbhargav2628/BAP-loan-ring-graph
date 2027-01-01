@@ -1,0 +1,605 @@
+{
+  "base_score": -2.778448,
+  "beta": 0.4,
+  "clustering": {
+    "attach_ratio": 0.7,
+    "avg_soft_deg_min": 2.0,
+    "delta_soft": 0.08,
+    "hard_neighbor_edge_weight": 0.75,
+    "hard_ratio_min": 0.5,
+    "min_ring_size": 3,
+    "soft_density_min": 0.5,
+    "strong_soft_edge_weight": 0.8,
+    "thr_core": 0.4,
+    "thr_leaf_score": 0.28,
+    "thr_leaf_weight": 0.7,
+    "thr_med": 0.34,
+    "thr_soft_node": 0.24
+  },
+  "feature_names": [
+    "active_hard_bucket_max",
+    "active_hard_bucket_sum",
+    "active_hard_types_count",
+    "attached_to_kiosk_device",
+    "comp_device_to_app_ratio",
+    "comp_hard_app_ratio",
+    "comp_max_device_share",
+    "comp_max_payout_share",
+    "comp_max_sim_share",
+    "comp_payout_to_app_ratio",
+    "comp_shared_entity_ratio",
+    "comp_size",
+    "comp_soft_density",
+    "comp_unique_devices",
+    "comp_unique_ifscs",
+    "comp_unique_payouts",
+    "comp_unique_pins",
+    "comp_unique_sims",
+    "device_unique_names",
+    "device_unique_payouts",
+    "device_unique_sims",
+    "dropped_soft_bridges",
+    "log1p_comp_size",
+    "pair_overlap_max",
+    "payout_unique_devices",
+    "payout_unique_pins",
+    "payout_unique_sims",
+    "pruned_soft_degree",
+    "raw_device_bucket_size",
+    "raw_payout_bucket_size",
+    "raw_sim_bucket_size",
+    "raw_soft_degree",
+    "sim_unique_devices",
+    "sim_unique_payouts",
+    "soft_clustering_coeff",
+    "soft_weight_max",
+    "soft_weight_mean",
+    "soft_weight_sum"
+  ],
+  "learning_rate": 0.16,
+  "metadata": {
+    "cal_pos": 108,
+    "cal_rows": 2800,
+    "excluded_families": [],
+    "priors": "Synthetic domain-randomized (India Post/RBI PIN-IFSC, PaySim/AMLSim burst/degree, 0%-10% fraud sweep; zero testcases/ leakage)",
+    "seed": 2027,
+    "track": "graph_only",
+    "train_pos": 468,
+    "train_rows": 8000
+  },
+  "model_type": "gbdt_json",
+  "platt": {
+    "a": 1.408487,
+    "b": -0.869734
+  },
+  "trees": [
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "comp_unique_sims",
+        "left": {
+          "feature": "device_unique_names",
+          "left": 0.424998,
+          "missing_left": true,
+          "right": -1.046195,
+          "threshold": 0.5
+        },
+        "missing_left": true,
+        "right": 0.785346,
+        "threshold": 1.5
+      },
+      "missing_left": true,
+      "right": 3.5,
+      "threshold": 5.5
+    },
+    {
+      "feature": "comp_unique_devices",
+      "left": {
+        "feature": "device_unique_names",
+        "left": {
+          "feature": "device_unique_names",
+          "left": 0.370868,
+          "missing_left": true,
+          "right": -1.027094,
+          "threshold": 0.5
+        },
+        "missing_left": true,
+        "right": 3.5,
+        "threshold": 4.5
+      },
+      "missing_left": true,
+      "right": 3.5,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -1.025081,
+        "missing_left": true,
+        "right": 0.324235,
+        "threshold": 2.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_size",
+        "left": 1.660034,
+        "missing_left": true,
+        "right": 3.5,
+        "threshold": 5.5
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "attached_to_kiosk_device",
+        "left": -1.015135,
+        "missing_left": true,
+        "right": 0.283961,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_size",
+        "left": 1.312477,
+        "missing_left": true,
+        "right": 3.5,
+        "threshold": 5.5
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "attached_to_kiosk_device",
+        "left": -1.005785,
+        "missing_left": true,
+        "right": 0.249091,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_devices",
+        "left": {
+          "feature": "comp_unique_pins",
+          "left": -0.323331,
+          "missing_left": true,
+          "right": 1.97681,
+          "threshold": 2.0
+        },
+        "missing_left": true,
+        "right": 2.662449,
+        "threshold": 1.5
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -0.99678,
+        "missing_left": true,
+        "right": 0.218825,
+        "threshold": 2.5
+      },
+      "missing_left": true,
+      "right": 1.954812,
+      "threshold": 1.242453
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.192493,
+        "missing_left": true,
+        "right": -0.987898,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 1.792057,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_unique_pins",
+          "left": -0.439093,
+          "missing_left": true,
+          "right": 1.437825,
+          "threshold": 2.0
+        },
+        "threshold": 0.833333
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.169531,
+        "missing_left": true,
+        "right": -0.978935,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_devices",
+        "left": {
+          "feature": "comp_unique_pins",
+          "left": -0.407953,
+          "missing_left": true,
+          "right": 1.293301,
+          "threshold": 2.0
+        },
+        "missing_left": true,
+        "right": 1.585233,
+        "threshold": 1.5
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.149468,
+        "missing_left": true,
+        "right": -0.969704,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 1.44145,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.37902,
+          "missing_left": true,
+          "right": 1.181002,
+          "threshold": 0.816667
+        },
+        "threshold": 0.833333
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.131904,
+        "missing_left": true,
+        "right": -0.96003,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_devices",
+        "left": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.352124,
+          "missing_left": true,
+          "right": 1.090291,
+          "threshold": 0.816667
+        },
+        "missing_left": true,
+        "right": 1.335017,
+        "threshold": 1.5
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -0.949752,
+        "missing_left": true,
+        "right": 0.116504,
+        "threshold": 2.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 1.252415,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.327117,
+          "missing_left": true,
+          "right": 1.014639,
+          "threshold": 0.816667
+        },
+        "threshold": 0.833333
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "device_unique_payouts",
+        "left": 0.102978,
+        "missing_left": true,
+        "right": -0.938721,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_size",
+        "left": {
+          "feature": "device_unique_payouts",
+          "left": 0.990365,
+          "missing_left": true,
+          "right": -0.303867,
+          "threshold": 2.5
+        },
+        "missing_left": true,
+        "right": 1.164344,
+        "threshold": 5.5
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "device_unique_payouts",
+        "left": 0.091084,
+        "missing_left": true,
+        "right": -0.926799,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 1.133125,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.282253,
+          "missing_left": true,
+          "right": 0.8823,
+          "threshold": 0.816667
+        },
+        "threshold": 0.833333
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "attached_to_kiosk_device",
+        "left": -0.91387,
+        "missing_left": true,
+        "right": 0.080612,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "log1p_comp_size",
+        "left": {
+          "feature": "device_unique_payouts",
+          "left": 0.844095,
+          "missing_left": true,
+          "right": -0.262162,
+          "threshold": 2.5
+        },
+        "missing_left": true,
+        "right": 1.069048,
+        "threshold": 1.868835
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.071381,
+        "missing_left": true,
+        "right": -0.899832,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "log1p_comp_size",
+        "left": 0.329158,
+        "missing_left": true,
+        "right": 1.029725,
+        "threshold": 1.868835
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.063237,
+        "missing_left": true,
+        "right": -0.884611,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_devices",
+        "left": {
+          "feature": "comp_unique_payouts",
+          "left": 0.705773,
+          "missing_left": true,
+          "right": -0.188506,
+          "threshold": 1.5
+        },
+        "missing_left": true,
+        "right": 1.015169,
+        "threshold": 1.5
+      },
+      "threshold": 1.242453
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -0.868159,
+        "missing_left": true,
+        "right": 0.056045,
+        "threshold": 2.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 0.979197,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_unique_pins",
+          "left": -0.25351,
+          "missing_left": true,
+          "right": 0.701288,
+          "threshold": 2.0
+        },
+        "threshold": 0.833333
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "device_unique_payouts",
+        "left": 0.049689,
+        "missing_left": true,
+        "right": -0.850462,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_size",
+        "left": 0.240668,
+        "missing_left": true,
+        "right": 0.934418,
+        "threshold": 5.5
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": {
+        "feature": "attached_to_kiosk_device",
+        "left": -0.82636,
+        "missing_left": true,
+        "right": 0.044069,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_devices",
+        "left": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.296967,
+          "missing_left": true,
+          "right": 0.629776,
+          "threshold": 0.816667
+        },
+        "missing_left": true,
+        "right": 0.91121,
+        "threshold": 1.5
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": {
+        "feature": "attached_to_kiosk_device",
+        "left": -0.805965,
+        "missing_left": true,
+        "right": 0.039095,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_sims",
+        "left": 0.154132,
+        "missing_left": true,
+        "right": 0.875576,
+        "threshold": 5.5
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "device_unique_names",
+        "left": 0.034692,
+        "missing_left": true,
+        "right": -0.792443,
+        "threshold": 0.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "device_unique_payouts",
+        "left": 0.886373,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_size",
+          "left": -0.242422,
+          "missing_left": true,
+          "right": 0.555687,
+          "threshold": 5.5
+        },
+        "threshold": 2.5
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_size",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -0.770403,
+        "missing_left": true,
+        "right": 0.030792,
+        "threshold": 2.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "comp_max_device_share",
+        "left": 0.83885,
+        "missing_left": true,
+        "right": 0.158011,
+        "threshold": 0.833333
+      },
+      "threshold": 2.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": {
+        "feature": "comp_unique_sims",
+        "left": {
+          "feature": "device_unique_payouts",
+          "left": 0.027335,
+          "missing_left": true,
+          "right": -0.738567,
+          "threshold": 0.5
+        },
+        "missing_left": true,
+        "right": 0.094236,
+        "threshold": 1.5
+      },
+      "missing_left": true,
+      "right": 0.797985,
+      "threshold": 5.5
+    },
+    {
+      "feature": "comp_unique_devices",
+      "left": {
+        "feature": "raw_device_bucket_size",
+        "left": -0.684393,
+        "missing_left": true,
+        "right": {
+          "feature": "raw_device_bucket_size",
+          "left": 0.88583,
+          "missing_left": true,
+          "right": -0.603045,
+          "threshold": 15.5
+        },
+        "threshold": 4.5
+      },
+      "missing_left": true,
+      "right": 0.775451,
+      "threshold": 1.5
+    }
+  ]
+}
