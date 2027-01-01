@@ -63,6 +63,8 @@ def extract_graph_features(apps: list[Any], pruned: PrunedGraph) -> list[dict[st
     comp_soft_edges: Counter[int] = Counter()
     for (u, v) in sorted(pruned.kept_soft_edges):
         raw_w = pruned.kept_soft_edges[(u, v)].weight
+        if isinstance(raw_w, bool):
+            raw_w = 0.0
         try:
             w = float(raw_w)
         except (TypeError, ValueError):

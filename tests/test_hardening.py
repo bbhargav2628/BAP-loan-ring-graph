@@ -164,6 +164,69 @@ class TestAuditHardening(unittest.TestCase):
                 f"Duplicate root file {name} should be removed",
             )
 
+    def test_zero_amount_excluded_from_soft_burst_buckets(self):
+        apps = [
+            fx._make_app(0, "Z1", pin_code="560001", ifsc="SBIN0001234", amount=0.0, ts_min=1000.0),
+            fx._make_app(1, "Z2", pin_code="560001", ifsc="SBIN0001234", amount=0.0, ts_min=1005.0),
+        ]
+        self.assertEqual(er.build_soft_edges(apps), {})
+
+    def test_same_dob_pin_bucket_respects_check_cap(self):
+        apps = [
+            fx._make_app(i, f"D{i:03d}", name_clean=f"user{i} x{i}", dob_days=727000, pin_code="560001")
+            for i in range(400)
+        ]
+        _, elapsed_ms = fx.assert_latency_under(er.build_soft_edges, 1000.0, apps)
+        self.assertLessEqual(elapsed_ms, 1000.0)
+
+    def test_clustering_dense_soft_burst_preserved_and_bad_weight_safe(self):
+        apps = [fx._make_app(k, f"B{k}", pin_code="600001") for k in range(6)]
+        # Two hard-linked anchor nodes + 4 soft burst nodes with comp_soft_deg >= 3
+        apps[0].sim_hash = apps[1].sim_hash = "s_pair"
+        edges = {}
+        for i in range(6):
+            for j in range(i + 1, 6):
+                edges[(i, j)] = fx.MockEdge(u=i, v=j, soft_types={"burst"}, weight=0.78)
+        pruned = clustering.prune_identity_graph(apps, edges)
+        scores = [0.90, 0.90, 0.40, 0.40, 0.40, 0.40]
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 1)
+        self.assertTrue(all(r == "R001" for r in ring_ids))
+
+        bad_edges = {(0, 1): fx.MockEdge(u=0, v=1, soft_types={"burst"}, weight="not_a_float")}  # type: ignore[arg-type]
+        pruned_bad = clustering.prune_identity_graph(apps[:2], bad_edges)
+        self.assertEqual(pruned_bad.kept_soft_edges, {})
+
+    def test_explainer_pattern_labels_for_burner_and_burst_rings(self):
+        # Burner SIM farm: 2 devices (6 apps each), 12 unique SIMs, 1 bridge payout (2 apps)
+        burner = [
+            fx._make_app(
+                k, f"F{k:02d}",
+                device_id="d_a" if k % 2 == 0 else "d_b",
+                sim_hash=f"sim_{k}",
+                payout_account_hash="p_bridge" if k < 2 else f"p_{k}",
+                pin_code="560001",
+                ifsc="SBIN0001234",
+            )
+            for k in range(12)
+        ]
+        d_burner = explainer._build_ring_dossier("R001", list(range(12)), burner, clustering.prune_identity_graph(burner, {}), [0.8] * 12)
+        self.assertEqual(d_burner["pattern"], "SIM-Box / Device Farm")
+
+        # Coordinated burst: 6 apps, 2 size-2 SIM bridges, dense burst soft links
+        burst = [
+            fx._make_app(k, f"C{k:02d}", sim_hash="s1" if k in (0, 1) else ("s2" if k in (2, 3) else f"su_{k}"), pin_code="560001", ifsc="HDFC0001234", amount=20000.0)
+            for k in range(6)
+        ]
+        b_edges = {(i, j): fx.MockEdge(u=i, v=j, soft_types={"burst"}, weight=0.78) for i in range(6) for j in range(i + 1, 6)}
+        d_burst = explainer._build_ring_dossier("R002", list(range(6)), burst, clustering.prune_identity_graph(burst, b_edges), [0.5] * 6)
+        self.assertEqual(d_burst["pattern"], "Coordinated Velocity Burst")
+
+    def test_ui_no_inline_oninput_and_dynamic_svg_width(self):
+        ui_app = _load_ui_app()
+        self.assertNotIn('oninput="renderList()"', ui_app.HTML_PAGE)
+        self.assertIn("Math.max(640, apps.length * 46", ui_app.HTML_PAGE)
+
 
 if __name__ == "__main__":
     unittest.main()

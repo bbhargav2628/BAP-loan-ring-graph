@@ -42,6 +42,7 @@ BURST_WINDOW_MIN = 120.0
 TIGHT_BURST_MIN = 30.0
 MAX_BUCKET_FANOUT = 25
 MAX_BURST_NEIGHBORS = 12
+MAX_DOB_WINDOW_CHECKS = 200
 
 
 @dataclass
@@ -410,7 +411,7 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
         amt_raw = _get_attr(app, "amount", None)
         if isinstance(amt_raw, (int, float)) and not isinstance(amt_raw, bool):
             amt_f = float(amt_raw)
-            amt = amt_f if (math.isfinite(amt_f) and amt_f >= 0.0) else None
+            amt = amt_f if (math.isfinite(amt_f) and amt_f > 0.0) else None
         else:
             amt = None
         amounts.append(amt)
@@ -440,12 +441,16 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
             dob_u = dobs[u]
             assert dob_u is not None
             matches_added = 0
+            checks = 0
             for pos_j in range(pos_i + 1, len(members)):
                 v = members[pos_j]
                 dob_v = dobs[v]
                 assert dob_v is not None
                 dob_gap = dob_v - dob_u
                 if dob_gap > MAX_DOB_GAP_DAYS:
+                    break
+                checks += 1
+                if checks > MAX_DOB_WINDOW_CHECKS:
                     break
                 matched, sim = _names_match_soft(names[u], phons[u], names[v], phons[v])
                 if not matched:

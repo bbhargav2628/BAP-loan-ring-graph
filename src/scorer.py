@@ -190,7 +190,8 @@ def eval_gbdt_model(model: dict[str, Any], row: dict[str, float]) -> float:
     lr = _finite(model.get("learning_rate", 1.0), 1.0)
     for tree in model.get("trees", ()):
         margin += lr * eval_tree(tree, row)
-    platt = model.get("platt") or {}
+    raw_platt = model.get("platt")
+    platt = raw_platt if isinstance(raw_platt, dict) else {}
     a = _finite(platt.get("a", 1.0), 1.0)
     b = _finite(platt.get("b", 0.0), 0.0)
     return _sigmoid(a * margin + b)

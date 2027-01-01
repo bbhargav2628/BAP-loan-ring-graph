@@ -95,7 +95,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .box h2 { margin: 0 0 10px; font-size: 14px; color: #e2e8f0; display: flex; justify-content: space-between; }
   ul.reasons { margin: 0; padding-left: 18px; line-height: 1.55; font-size: 13px; color: #e2e8f0; }
   ul.reasons li { margin-bottom: 6px; }
-  svg#graph { width: 100%; height: 340px; background: var(--card); border-radius: 8px; border: 1px solid var(--border); }
+  .svg-wrap { overflow-x: auto; background: var(--card); border-radius: 8px; border: 1px solid var(--border); }
+  svg#graph { display: block; min-width: 100%; height: 340px; }
   svg#timeline { width: 100%; height: 140px; background: var(--card); border-radius: 8px; border: 1px solid var(--border); }
   .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
@@ -112,7 +113,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </header>
 <div class="layout">
   <aside>
-    <input id="search" placeholder="Filter ring ID or pattern..." oninput="renderList()">
+    <input id="search" placeholder="Filter ring ID or pattern...">
     <div id="ringList"></div>
   </aside>
   <main id="detail"><div class="empty">Select a ring to inspect evidence.</div></main>
@@ -185,7 +186,7 @@ function selectRing(rid) {
     <div class="split">
       <div class="box">
         <h2><span>Bipartite Entity Graph</span><span style="color:var(--muted);font-weight:400;font-size:11px;">${r.nodes.length} nodes &middot; ${r.edges.length} links</span></h2>
-        <svg id="graph" viewBox="0 0 640 340"></svg>
+        <div class="svg-wrap"><svg id="graph" viewBox="0 0 640 340"></svg></div>
         <div class="legend">
           <span><i class="dot" style="background:${COLOR.app}"></i>Application</span>
           <span><i class="dot" style="background:${COLOR.device}"></i>Shared Device</span>
@@ -228,9 +229,12 @@ function selectRing(rid) {
 
 function drawGraph(r) {
   const svg = document.getElementById("graph");
-  const W = 640, H = 340;
   const apps = r.nodes.filter(n => n.type === "app");
   const ents = r.nodes.filter(n => n.type !== "app");
+  const W = Math.max(640, apps.length * 46, ents.length * 100);
+  const H = 340;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.style.width = `${W}px`;
   const pos = {};
 
   const appY = ents.length ? 85 : 170;
@@ -263,7 +267,7 @@ function drawGraph(r) {
 
 function drawTimeline(r) {
   const svg = document.getElementById("timeline");
-  const pts = r.timeline.filter(t => t.ts_min > 0);
+  const pts = r.timeline.filter(t => t.ts_iso !== "unknown" && Number.isFinite(t.ts_min));
   if (!pts.length) { svg.innerHTML = ""; return; }
   const tMin = Math.min(...pts.map(p => p.ts_min));
   const tMax = Math.max(...pts.map(p => p.ts_min));
@@ -285,6 +289,7 @@ document.getElementById("ringList").addEventListener("click", (ev) => {
   const item = ev.target.closest(".ring-item");
   if (item && item.dataset.ringId) selectRing(item.dataset.ringId);
 });
+document.getElementById("search").addEventListener("input", renderList);
 
 renderList();
 if (activeId) selectRing(activeId);
@@ -334,6 +339,7 @@ def make_handler(rendered_html: bytes):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';",

@@ -79,6 +79,17 @@ def _edge_key(u: int, v: int) -> tuple[int, int]:
     return (u, v) if u < v else (v, u)
 
 
+def _edge_weight(edge: Any, default: float = math.nan) -> float:
+    raw = getattr(edge, "weight", default)
+    if isinstance(raw, bool):
+        return default
+    try:
+        w = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return w if math.isfinite(w) else default
+
+
 def _max_24h_count(sorted_ts_mins: list[float]) -> int:
     """Sliding 24-hour (1440-min) peak count on sorted timestamps."""
     if not sorted_ts_mins:
@@ -327,10 +338,7 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
     for pair in sorted(soft_only):
         e = soft_only[pair]
         u, v = pair
-        try:
-            w = float(e.weight)
-        except (TypeError, ValueError):
-            w = math.nan
+        w = _edge_weight(e)
         if not math.isfinite(w) or w < SOFT_MIN_WEIGHT:
             result.dropped_soft_edges[pair] = e
             continue
@@ -339,7 +347,7 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
         has_shared_nbr = any(x in big for x in small)
         rare_id = ("name_dob_pin" in e.soft_types) and _is_rare_identity_match(apps[u], apps[v], idf_map)
         # Strong standalone soft edge or corroborated by >=1 common neighbor or rare identity.
-        if has_shared_nbr or rare_id or e.weight >= SOFT_STRONG_BRIDGE_WEIGHT:
+        if has_shared_nbr or rare_id or w >= SOFT_STRONG_BRIDGE_WEIGHT:
             candidate_soft[pair] = e
         else:
             result.dropped_soft_edges[pair] = e
@@ -348,7 +356,7 @@ def prune_identity_graph(apps: list[Any], edges: dict[tuple[int, int], Any]) -> 
     bridges = _find_soft_bridges_bipartite(n, result.active_buckets, candidate_soft)
     for pair in sorted(candidate_soft):
         e = candidate_soft[pair]
-        if pair in bridges and e.weight < SOFT_STRONG_BRIDGE_WEIGHT:
+        if pair in bridges and _edge_weight(e, 0.0) < SOFT_STRONG_BRIDGE_WEIGHT:
             u, v = pair
             a, b = apps[u], apps[v]
             same_pin = bool(a.pin_code and b.pin_code and a.pin_code == b.pin_code)
@@ -435,7 +443,7 @@ def prune_weak_soft_leaves(
         pair = next(iter(adj_edges[node]))
         if pair not in active_soft:
             continue
-        weak_weight = active_soft[pair].weight < min_leaf_weight
+        weak_weight = _edge_weight(active_soft[pair], 0.0) < min_leaf_weight
         weak_score = scores is not None and scores[node] < thr_leaf
         if not (weak_weight or weak_score):
             continue
@@ -560,7 +568,7 @@ def extract_rings(
     # Step 0: Drop weak soft-only nodes unless anchored by >= 2 strong soft edges.
     strong_soft_deg: Counter[int] = Counter()
     for (u, v), e in pruned.kept_soft_edges.items():
-        if e.weight >= strong_soft_w:
+        if _edge_weight(e, 0.0) >= strong_soft_w:
             strong_soft_deg[u] += 1
             strong_soft_deg[v] += 1
 
@@ -610,7 +618,7 @@ def extract_rings(
             for u, v in pairs:
                 comp_soft_deg[u] += 1
                 comp_soft_deg[v] += 1
-                w = active_soft[(u, v)].weight
+                w = _edge_weight(active_soft[(u, v)], 0.0)
                 if w >= hard_nbr_w:
                     if u in hard_members and v not in hard_members:
                         strong_hard_nbrs[v] += 1

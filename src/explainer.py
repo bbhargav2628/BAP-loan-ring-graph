@@ -87,7 +87,10 @@ def _build_ring_dossier(
     amounts = [
         float(apps[i].amount)
         for i in members
-        if apps[i].amount is not None and math.isfinite(float(apps[i].amount)) and float(apps[i].amount) >= 0.0
+        if apps[i].amount is not None
+        and not isinstance(apps[i].amount, bool)
+        and math.isfinite(float(apps[i].amount))
+        and float(apps[i].amount) > 0.0
     ]
     total_amt = sum(amounts)
     avg_amt = (total_amt / len(amounts)) if amounts else 0.0
@@ -122,12 +125,21 @@ def _build_ring_dossier(
         if u in member_set and v in member_set:
             soft_links.append(pruned.kept_soft_edges[(u, v)])
 
-    if shared_pays and len(dev_counts) >= max(2, len(shared_pays) + 1):
+    max_pay_c = max(shared_pays.values(), default=0)
+    max_dev_c = max(shared_devs.values(), default=0)
+    max_sim_c = max(shared_sims.values(), default=0)
+    soft_tags = {t for e in soft_links for t in getattr(e, "soft_types", ())}
+
+    if shared_pays and len(dev_counts) >= max(2, len(shared_pays) + 1) and max_pay_c > max_dev_c:
         pattern = "Mule Payout Funnel"
     elif shared_devs and len(sim_counts) >= max(3, len(shared_devs) + 2):
         pattern = "SIM-Box / Device Farm"
+    elif soft_links and max_pay_c < 3 and max_dev_c < 3 and max_sim_c < 3 and len(soft_links) >= size:
+        if "name_dob_pin" in soft_tags:
+            pattern = "Synthetic Identity / Name-DOB Jitter"
+        else:
+            pattern = "Coordinated Velocity Burst"
     elif soft_links and not (shared_devs or shared_sims or shared_pays):
-        soft_tags = {t for e in soft_links for t in getattr(e, "soft_types", ())}
         if "name_dob_pin" in soft_tags:
             pattern = "Synthetic Identity / Name-DOB Jitter"
         else:
@@ -165,7 +177,7 @@ def _build_ring_dossier(
         )
     if len(amounts) >= 2 and len(set(amounts)) == 1:
         reasons.append(f"All applications request the exact same amount: ₹{amounts[0]:,.0f}.")
-    elif len(ifsc_counts) == 1 and len(pin_counts) > 1:
+    if len(ifsc_counts) == 1 and len(pin_counts) > 1:
         only_ifsc = next(iter(ifsc_counts))
         reasons.append(f"All apps target one bank branch ({only_ifsc}) from {len(pin_counts)} different PIN codes.")
 
@@ -175,13 +187,15 @@ def _build_ring_dossier(
 
     for i in members:
         a = apps[i]
+        sc_i = float(scores[i]) if (scores[i] is not None and math.isfinite(float(scores[i]))) else 0.0
+        amt_i = float(a.amount) if (a.amount is not None and not isinstance(a.amount, bool) and math.isfinite(float(a.amount)) and float(a.amount) > 0.0) else 0.0
         nodes.append(
             {
                 "id": a.application_id,
                 "label": a.application_id,
                 "type": "app",
-                "score": round(float(scores[i]), 6),
-                "amount": float(a.amount) if a.amount is not None else 0.0,
+                "score": round(sc_i, 6),
+                "amount": amt_i,
                 "ts_iso": _ts_iso(a.ts_min),
                 "pin_code": a.pin_code or "",
                 "ifsc": a.ifsc or "",
@@ -225,10 +239,10 @@ def _build_ring_dossier(
     timeline = [
         {
             "application_id": apps[i].application_id,
-            "ts_min": float(apps[i].ts_min) if apps[i].ts_min is not None else 0.0,
+            "ts_min": float(apps[i].ts_min) if (apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))) else 0.0,
             "ts_iso": _ts_iso(apps[i].ts_min),
-            "amount": float(apps[i].amount) if apps[i].amount is not None else 0.0,
-            "score": round(float(scores[i]), 6),
+            "amount": float(apps[i].amount) if (apps[i].amount is not None and not isinstance(apps[i].amount, bool) and math.isfinite(float(apps[i].amount)) and float(apps[i].amount) > 0.0) else 0.0,
+            "score": round(float(scores[i]) if (scores[i] is not None and math.isfinite(float(scores[i]))) else 0.0, 6),
             "channel": apps[i].channel or "",
             "pin_code": apps[i].pin_code or "",
             "ifsc": apps[i].ifsc or "",

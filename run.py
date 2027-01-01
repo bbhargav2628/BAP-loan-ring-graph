@@ -373,6 +373,8 @@ def _normalize_soft_edges(
         if u_idx == v_idx:
             continue
         raw_w = getattr(edge, "weight", 0.0)
+        if isinstance(raw_w, bool):
+            continue
         try:
             w = float(raw_w)
         except (TypeError, ValueError):
@@ -491,6 +493,9 @@ def main():
 
     preds, pipe = run_pipeline(rows, args.model_dir)
 
+    out_parent = os.path.dirname(os.path.abspath(args.output))
+    if out_parent:
+        os.makedirs(out_parent, exist_ok=True)
     with open(args.output, "w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(["application_id", "fraud_score", "ring_id"])

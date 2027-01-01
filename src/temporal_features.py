@@ -39,7 +39,9 @@ def _causal_window_counts(
         valid = [
             i
             for i in groups[key]
-            if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+            if apps[i].ts_min is not None
+            and not isinstance(apps[i].ts_min, bool)
+            and math.isfinite(float(apps[i].ts_min))
         ]
         if not valid:
             continue
@@ -124,7 +126,9 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
         ts_vals = sorted(
             float(apps[i].ts_min)
             for i in members
-            if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+            if apps[i].ts_min is not None
+            and not isinstance(apps[i].ts_min, bool)
+            and math.isfinite(float(apps[i].ts_min))
         )
         if len(ts_vals) >= 2:
             span_hours = max(0.0, (ts_vals[-1] - ts_vals[0]) / 60.0)
@@ -143,6 +147,7 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
             1
             for i in members
             if apps[i].ts_min is not None
+            and not isinstance(apps[i].ts_min, bool)
             and math.isfinite(float(apps[i].ts_min))
             and (int(float(apps[i].ts_min) // 60) % 24) < 6
         )
@@ -153,8 +158,9 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
             float(apps[i].amount)
             for i in members
             if apps[i].amount is not None
+            and not isinstance(apps[i].amount, bool)
             and math.isfinite(float(apps[i].amount))
-            and float(apps[i].amount) >= 0.0
+            and float(apps[i].amount) > 0.0
         ]
         if len(amts) >= 2:
             mean_amt = sum(amts) / len(amts)
@@ -204,7 +210,11 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
         cid = comp_of[i]
         cs = comp_stats[cid]
 
-        if a.ts_min is not None and math.isfinite(float(a.ts_min)):
+        if (
+            a.ts_min is not None
+            and not isinstance(a.ts_min, bool)
+            and math.isfinite(float(a.ts_min))
+        ):
             hour_utc = int(float(a.ts_min) // 60) % 24
             odd_hour = 1.0 if hour_utc < 6 else 0.0
         else:
@@ -212,7 +222,12 @@ def extract_temporal_features(apps: list[Any], pruned: Any) -> list[dict[str, fl
 
         amt = (
             float(a.amount)
-            if (a.amount is not None and math.isfinite(float(a.amount)) and float(a.amount) >= 0.0)
+            if (
+                a.amount is not None
+                and not isinstance(a.amount, bool)
+                and math.isfinite(float(a.amount))
+                and float(a.amount) > 0.0
+            )
             else -1.0
         )
         amount_log = math.log1p(amt) if amt >= 0.0 else 0.0
