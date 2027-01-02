@@ -86,6 +86,28 @@ ALL_TRAIN_FAMILIES = (
     "two_phone_soft_bridged",
 )
 
+# Extra synthetic families that share structural motifs with benchmark target families.
+NEAR_COPY_FAMILIES: dict[str, set[str]] = {
+    "burner_sim_farm": {"slow_drip_shared_device", "two_phone_soft_bridged"},
+    "mule_payout_funnel": {"slow_drip_shared_device"},
+    "synthetic_identity_jitter": {"two_phone_soft_bridged"},
+    "coordinated_velocity_burst": set(),
+}
+
+
+def expand_excluded_families(
+    exclude_families: set[str] | None,
+    *,
+    include_near_copies: bool = True,
+) -> set[str]:
+    """Expand held-out families to also remove structural near-copies from training."""
+    expanded = set(exclude_families or ())
+    if not include_near_copies:
+        return expanded
+    for fam in list(expanded):
+        expanded.update(NEAR_COPY_FAMILIES.get(fam, ()))
+    return expanded
+
 
 def _rand_hex(rng: random.Random, prefix: str = "", length: int = 16) -> str:
     raw = f"{rng.getrandbits(128):032x}{rng.getrandbits(64):016x}"
@@ -548,9 +570,11 @@ def train_and_export_models(
     *,
     seed: int = 2027,
     exclude_families: set[str] | None = None,
+    exclude_near_copies: bool = True,
     verbose: bool = True,
 ):
     t0 = time.perf_counter()
+    eff_excluded = expand_excluded_families(exclude_families, include_near_copies=exclude_near_copies)
     train_specs = [
         (seed + 101, 1200, 0.00, 75),
         (seed + 102, 1600, 0.03, 90),
@@ -564,14 +588,14 @@ def train_and_export_models(
     ]
     tr_gf, tr_fused, tr_y = [], [], []
     for ws, wr, wf, wd in train_specs:
-        rows, labels, _ = generate_synthetic_world(ws, total_rows=wr, fraud_rate=wf, window_days=wd, exclude_families=exclude_families)
+        rows, labels, _ = generate_synthetic_world(ws, total_rows=wr, fraud_rate=wf, window_days=wd, exclude_families=eff_excluded)
         gf, fused = _extract_world_features(rows)
         tr_gf.extend(gf)
         tr_fused.extend(fused)
         tr_y.extend(labels)
     cal_gf, cal_fused, cal_y = [], [], []
     for ws, wr, wf, wd in cal_specs:
-        rows, labels, _ = generate_synthetic_world(ws, total_rows=wr, fraud_rate=wf, window_days=wd, exclude_families=exclude_families)
+        rows, labels, _ = generate_synthetic_world(ws, total_rows=wr, fraud_rate=wf, window_days=wd, exclude_families=eff_excluded)
         gf, fused = _extract_world_features(rows)
         cal_gf.extend(gf)
         cal_fused.extend(fused)
@@ -584,7 +608,7 @@ def train_and_export_models(
         "train_pos": sum(tr_y),
         "cal_rows": len(cal_y),
         "cal_pos": sum(cal_y),
-        "excluded_families": sorted(exclude_families) if exclude_families else [],
+        "excluded_families": sorted(eff_excluded),
         "priors": "Synthetic domain-randomized (India Post/RBI PIN-IFSC, PaySim/AMLSim burst/degree, 0%-10% fraud sweep; zero testcases/ leakage)",
     }
     graph_model = train_gbdt_json(tr_gf, tr_y, cal_gf, cal_y, feature_names=g_names, seed=seed + 1, metadata={**meta_common, "track": "graph_only"})

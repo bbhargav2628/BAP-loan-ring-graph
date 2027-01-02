@@ -428,8 +428,18 @@ def _optional_temporal_features(apps: list[AppRecord], pruned: clustering.Pruned
     return sanitized
 
 
-def run_pipeline(rows: list[dict], model_dir: str) -> tuple[list[tuple[str, float, str]], dict[str, Any]]:
-    """Execute the deterministic end-to-end pipeline and return predictions + timing stats."""
+def run_pipeline(
+    rows: list[dict],
+    model_dir: str,
+    *,
+    mode: str = "full",
+) -> tuple[list[tuple[str, float, str]], dict[str, Any]]:
+    """Execute the deterministic end-to-end pipeline and return predictions + timing stats.
+
+    mode: "full" (GBDT + noisy-OR), "supervised_only" (beta=0.0), or "unsupervised_only" (no JSON model).
+    """
+    if mode not in ("full", "supervised_only", "unsupervised_only"):
+        raise ValueError(f"Unsupported pipeline mode: {mode}")
     if not rows:
         return [], {
             "prune_ms": 0.0,
@@ -459,10 +469,18 @@ def run_pipeline(rows: list[dict], model_dir: str) -> tuple[list[tuple[str, floa
         and len(temp_feats) == len(apps)
         and any(bool(d) for d in temp_feats)
     )
-    scores = scorer.predict_fraud_scores(app_ids, graph_feats, temp_feats, model_dir=model_dir)
+    eff_model_dir = "" if mode == "unsupervised_only" else model_dir
+    eff_beta = 0.0 if mode == "supervised_only" else None
+    scores = scorer.predict_fraud_scores(
+        app_ids,
+        graph_feats,
+        temp_feats,
+        model_dir=eff_model_dir,
+        beta=eff_beta,
+    )
     t4 = time.perf_counter()
 
-    thresholds = scorer.get_clustering_thresholds(model_dir, has_temp)
+    thresholds = scorer.get_clustering_thresholds(eff_model_dir, has_temp)
     ring_ids, summaries = clustering.extract_rings(apps, pruned, scores, thresholds=thresholds)
     t5 = time.perf_counter()
 
