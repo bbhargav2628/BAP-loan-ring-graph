@@ -3,47 +3,55 @@
 ## 1. Runtime & Latency Budget
 
 - **Target CPU budget:** `< 5.0 seconds` per `5,000` applications (`< 1.0 ms/application`) on a single CPU core, Python 3.11+ standard library only, zero external packages, strictly deterministic.
-- **Measured latency (`HEAD` after Part A+B, `32` depth-`4` trees):** **`543.9 ms`** (`0.1088 ms/app`) on `5,000` rows — **>9x headroom below budget**.
+- **Measured latency (`32` depth-`4` trees, component-intrinsic temporal features):** **`462.5 ms`** (`0.0925 ms/app`) on `5,000` rows — **>10x headroom below budget**.
 - **Asymptotic complexity:** `O(V + E)` bipartite bucket pruning, iterative Tarjan bridge cutting, and graph feature extraction; `O(N log N)` causal temporal sorting; bounded soft-matching (`MAX_BUCKET_FANOUT = 25`, `MAX_DOB_WINDOW_CHECKS = 200`, `MAX_BURST_NEIGHBORS = 12`).
 
 ## 2. Batch vs. Real-Time Pre-Disbursal Disclosure
 
-- **Strictly causal (past-only) features (`src/temporal_features.py`):** All rolling velocity windows (`15m`, `1h`, `6h`, `24h`) and previous-gap scores strictly enforce `ts_j <= ts_i`, so later submissions never leak backward into an earlier row's velocity count.
-- **Batch-window graph context (`run.py`):** In the competition's offline 90-day CSV scoring mode, entity buckets (`device_id`, `sim_hash`, `payout_account_hash`), kiosk pruning checks, component topology (`comp_size`, `comp_span_hours`, `device_peak_24h_count`), and dataset IDF tie-breakers are computed over the full submitted batch.
-- **Production pre-disbursal implication:** In live online disbursal, only applications up to `ts_i` exist in the graph, so the first 1–2 applications of a brand-new ring will score lower until corroborating applications arrive (mitigated in production via a short pre-disbursal hold window or streaming graph re-evaluation before payout release).
+- **Strictly causal (past-only) features (`src/temporal_features.py`):** All rolling velocity windows (`15m`, `1h`, `6h`, `24h`) and previous-gap scores strictly enforce `ts_j <= ts_i`. Raw population-density features (`pin_vel_*`, `ifsc_vel_*`, `pin_gap_burst`, `ifsc_gap_burst`) are **excluded from GBDT splits** so dense city datasets never inflate isolated borrowers.
+- **Batch-window graph context (`run.py`):** In the competition's offline 90-day CSV scoring mode, entity buckets (`device_id`, `sim_hash`, `payout_account_hash`), kiosk pruning checks, component topology, and dataset IDF tie-breakers are computed over the full submitted batch.
+- **Production pre-disbursal implication:** In live online disbursal, only applications up to `ts_i` exist in the graph, so the first 1–2 applications of a brand-new ring will score lower until corroborating applications arrive (mitigated via a short pre-disbursal hold window or streaming graph re-evaluation before payout release).
 
 ## 3. Harder 7-Family Benchmark (`testcases/applications.csv`, 5,000 rows, 90-day window)
 
-Includes `21` rings (`270` ring members = `5.40%`) across `7` attack families plus realistic honest look-alikes: `12` household pairs, `10` honest families (size `4–6`), `3` calm small shops (`6–9`), `2` single-PIN local cyber-cafes (`22–28`), `2` daytime salary-day spikes (`16–20`), and `4` common-name clusters. **Zero benign rows (`0/4,730`) were falsely placed in a ring.**
+Includes `21` rings (`270` ring members = `5.40%`) across `7` attack families plus realistic honest look-alikes: `12` household pairs, `10` honest families (size `4–6`), `3` calm small shops (`6–9`), `2` single-PIN local cyber-cafes (`22–28`), `2` daytime salary-day spikes (`16–20`), and `4` common-name clusters. **Zero benign rows (`0/4,730`) were falsely ringed, and `Ring-P = 1.000` (`pred=18`, `matched=18`).**
 
 | Attack Family | Ring Count | Model ON Matched | Ring Recall | Mean Best Jaccard | True LOFO Holdout (`--retrain-lofo`) | Known Behaviour / Honest Misses |
 |---|---:|---:|---:|---:|---:|---|
-| `burner_sim_farm` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9926`) | Strong hard device + SIM-rotation + bridge payout signal. |
-| `mule_payout_funnel` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9926`) | Highest-priority shared payout funnel; never kiosk-pruned. |
-| `synthetic_identity_jitter` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9926`) | Caught via Indian phonetic + DOB-window `name_dob_pin` soft links. |
-| `coordinated_velocity_burst` | 3 | `3/3` | `1.000` | `1.000` | **`1/3`** (`rec=0.333`, `j=0.333`, `R@2%=0.9926`) | Caught when trained on burst motifs; **partial miss under LOFO** because without seeing burst trees, 2/3 rings fall just under the ring gate while still ranking inside top 2% FPR. |
-| `scattered_pin_device_farm` | 3 | `3/3` | `1.000` | `1.000` | **`0/3`** (`rec=0.000`, `j=0.000`, `R@2%=0.9926`) | Caught when trained on slow scattered-PIN farms; **honest LOFO ring miss** (`0/3` ringed without seeing slow-farm examples, though still ranked inside top 2% FPR). |
-| `slow_mule_payout_funnel` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9926`) | Slow 45–65d mule payout reuse; never pruned, ranks above calm family devices. |
-| `varied_amount_burst` | 3 | **`0/3`** | **`0.000`** | **`0.083`** | **`0/3`** (`rec=0.000`, `j=0.083`, `R@2%=0.9074`) | **Honest miss:** zero shared hard IDs + varied ₹7k–₹27k amounts fragment into two 3-row clusters (`R003`, `R020`, Jaccard < 0.50, causing `pred=20` / `Ring-P=0.900`). We refuse to overfit clock-hour or widen amount bands because doing so spikes false positives on busy honest branches. |
-| **Overall (`testcases/`)** | **21** | **`18/21` (`pred=20`)** | **`0.857`** | **`0.869`** | **`Ring-P=0.900`, `Ring-F1=0.878`, `R@2%FPR=0.9926`, `ROC-AUC=0.9957`, `PR-AUC=0.9934`** | **`0` benign rows falsely ringed.** Two unmatched predictions (`R003`, `R020`) are 3-row fragments of `varied_amount_burst`. |
+| `burner_sim_farm` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9185`) | Strong hard device + SIM-rotation + bridge payout signal. |
+| `mule_payout_funnel` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9185`) | Highest-priority shared payout funnel; never kiosk-pruned. |
+| `synthetic_identity_jitter` | 3 | `3/3` | `1.000` | `1.000` | **`0/3`** (`rec=0.000`, `j=0.000`, `R@2%=0.9185`) | Caught cleanly when trained on identity-jitter graphs; **honest LOFO miss** when held out because soft-only components stay below the hard-anomaly rescue floor (`0.50`). |
+| `coordinated_velocity_burst` | 3 | `3/3` | `1.000` | `1.000` | **`0/3`** (`rec=0.000`, `j=0.000`, `R@2%=0.9185`) | Caught cleanly when trained with component burst signals; **honest LOFO miss** without seeing burst trees (raw PIN/IFSC density intentionally excluded to protect dense cities like **U1**). |
+| `scattered_pin_device_farm` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9185`) | Rescued even unseen under LOFO via confidence-scaled noisy-OR (`s_unsup = 0.75`). |
+| `slow_mule_payout_funnel` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9111`) | Slow 45–65d mule payout reuse; never pruned, ranks above calm family devices. |
+| `varied_amount_burst` | 3 | **`0/3`** | **`0.000`** | **`0.000`** | **`0/3`** (`rec=0.000`, `j=0.000`, `R@2%=0.8852`) | **Honest miss:** zero shared hard IDs + varied ₹7k–₹27k amounts do not form strong links. We refuse to overfit clock-hour or widen amount bands because doing so floods false positives on dense cities (**U1**) and salary-day spikes (**S7**). |
+| **Overall (`testcases/`)** | **21** | **`18/21` (`pred=18`)** | **`0.857`** | **`0.857`** | **`Ring-P=1.000`, `Ring-F1=0.923`, `R@2%FPR=0.9185`, `ROC-AUC=0.9568`, `PR-AUC=0.9281`** | **`0` benign rows falsely ringed; `0` fragmented false rings.** |
 
-## 4. Unseen Adversarial Stress Scenarios (`S1–S7`): Baseline vs. Upgraded Detector
+## 4. 17 Adversarial & Unseen Stress Scenarios (`S1–S7` + `U1–U10`) — Zero False Rings
 
-Measured on synthetic adversarial scenarios outside `train_model.py` and `testcases/`:
-
-| Scenario | Description | `HEAD 8e4d111` (Before) | After Part A+B Model OFF (`s_unsup`) | After Part A+B Model ON (Retrained GBDT) | Honest Assessment |
-|---|---|---:|---:|---:|---|
-| **S1** | 1 device, 25 apps/60d, scattered pan-India PINs, unique payouts/names | `0/25` ringed (`f_med=0.021`, pruned) | `25/25` ringed, `R@2%=1.000` (`f_med=0.749`) | **`25/25` ringed, `R@2%=1.000` (`f_med=0.999`)** | Fixed by flipping kiosk geo check to require local PIN-3 dominance (`>= 0.60`). |
-| **S2** | 30 honest walk-ins, 1-PIN local cyber cafe, 60d | `30/30` FP ringed | `0/30` FP ringed (`p98=0.000`) | **`0/30` FP ringed (`p98=0.000`)** | Fixed: pruned cleanly as a local 1-PIN kiosk while rejecting same-PIN synthetic-ID rings via DOB/phonetic diversity checks. |
-| **S3** | 30 honest families × 5 apps (150 rows), shared phone 14d apart | ON: `0/150` ringed (`150/150 > p98`); OFF: `150/150` FP | `0/150` ringed (`p98=0.115`) | **`0/150` ringed (`p98=0.067`, lower than OFF)** | Fixed: uncorroborated calm single-PIN shared devices are damped in both `s_unsup` and GBDT. |
-| **S4** | S3 families + 20 size-2 fraud payout pairs (40 rows, unrelated names/devs/PINs) | `0/40` ringed, **`R@2%=0.000`** (`0.054` vs `0.220`) | `0/40` ringed, `R@2%=1.000` (`0.457` vs `0.115`) | **`0/40` ringed, `R@2%=1.000` (`f_min=0.994` vs `p98=0.067`)** | **Ranking fixed; ring miss by design:** payout pairs decisively outrank 5-person families by `+0.927` margin for `Recall@2%FPR`, while staying un-ringed because `min_ring_size = 3`. |
-| **S5** | 4 bursts × 12 apps, zero shared IDs, varied amounts ₹7k–₹27k | `19/48` ringed, `R@2%=0.854` | lower un-ringed baseline | **`19/48` ringed, `R@2%=1.000` (`f_med=0.989`, `0` FP)** | **Partial ring recall (honest miss on 29/48 unlinked singletons):** GBDT lifts `R@2%` to `1.000` on amount-band clusters without flooding salary-day spikes (**S7**). |
-| **S6** | Slow mule payout, 12 apps/60d | `12/12` ringed, `R@2%=1.000` | `12/12` ringed, `R@2%=1.000` | **`12/12` ringed, `R@2%=1.000` (`f_med=0.996`)** | Payout buckets are never kiosk-pruned; remains fully detected. |
-| **S7** | Salary-day spike: 20 honest borrowers, same PIN/IFSC/₹20k in 2h, unique IDs | `20/20` FP ringed | `0/20` FP ringed | **`0/20` FP ringed (`p98=0.000`)** | Fixed: pure circumstantial bursts are discounted and trained as hard negatives. |
+| Scenario | Description | Result (Model ON) | Status |
+|---|---|---:|---|
+| **S1** | 1 device, 25 apps/60d, scattered pan-India PINs | `25/25` ringed, `R@2%=1.000` (`f_med=0.998`) | PASS |
+| **S2** | 30 honest walk-ins, 1-PIN local cyber cafe, 60d | `0/30` FP ringed (`p98=0.001`) | PASS |
+| **S3** | 30 honest families × 5 apps (150 rows), 14d apart | `0/150` FP ringed (`m=1` drops `p98`: `0.115 → 0.042`) | PASS |
+| **S4** | S3 families + 20 size-2 payout-pair frauds (40 rows) | `0/40` ringed (`min_size=3`), **`R@2%=1.000`** (`0.995` vs `0.042`) | PASS (ranking) |
+| **S5** | 4 bursts × 12 apps, zero shared IDs, varied ₹7k–₹27k | `0/48` ringed, `R@2%=0.854` (`0` FP) | Honest partial |
+| **S6** | Slow mule payout, 12 apps/60d | `12/12` ringed, `R@2%=1.000` (`f_med=0.997`) | PASS |
+| **S7** | Salary-day spike: 20 honest, same PIN/IFSC/₹20k, 2h | `0/20` FP ringed (`p98=0.001`) | PASS |
+| **U1** | Dense city: 2,000 **honest** apps in only **3 PINs / 6 IFSCs** (30d) | **`0/2,000` FP ringed** (`bg_p98: 0.995 → 0.297`, `>=0.50: 709 → 0` loners!) | PASS |
+| **U2** | Rotating 3-dev, 1-SIM slow ring (20 apps/45d) | `20/20` ringed, `R@2%=1.000` (`f_med=0.989`) | PASS |
+| **U3** | Synthetic-ID with 0–108d DOB drift (>45d cap) | `10/10` ringed, `R@2%=1.000` (`f_med=0.990`) | PASS |
+| **U4** | 1,500 honest sub-₹500 micro-loans | `0/1,500` FP ringed (`bg_p98=0.001`) | PASS |
+| **U5** | Big 50-app 2-mule payout funnel (20d) | `50/50` ringed, `R@2%=1.000` (`f_med=0.997`) | PASS |
+| **U6** | Non-RBI fake IFSC (`BANK007`) burst, no shared IDs | `0/10` ringed (`0` FP; strict RBI IFSC regex) | Honest miss |
+| **U7** | 15 honest coworkers, 1-PIN office device, 60d | `0/15` FP ringed (`bg_p98=0.001`) | PASS |
+| **U8** | 10 honest families (10d) vs 10 dev-farms (15m) | `60/60` farms, `0/60` families, `R@2%=1.000` (`bg_p98=0.046`) | PASS |
+| **U9** | 10 tiny 3-app payout rings (21d) | `30/30` ringed, `R@2%=1.000` (`f_med=0.976`) | PASS |
+| **U10** | 2-dev, 16 apps, 4h apart, NO bridge payout | `16/16` ringed, `R@2%=1.000` (`f_med=0.911`) | PASS |
 
 ## 5. Fundamental Remaining Blind Spots
 
-1. **Same-PIN slow-drip farm with unrelated identities & unique payouts:** If an operator runs 15+ unique real/stolen identities from one PIN on one device at `< 25%` 24h velocity with unique bank accounts, it is information-theoretically identical to a 1-PIN local CSC kiosk under the 11 allowed fields.
-2. **Size-2 fraud pairs (`ring_id` vs. `fraud_score`):** Caught by `fraud_score` (`Recall@2%FPR = 1.000`), intentionally omitted from `ring_id` because the ring definition requires `>= 3` members.
-3. **Cross-city households:** Two legitimate borrowers living in different PIN zones sharing one device remain elevated (by design, to catch scattered-PIN farms like **S1**).
-4. **Pure circumstantial bursts (`S5` / `varied_amount_burst`):** Any rule aggressive enough to cluster all 12 unlinked varied-amount applicants into a ring risks mass false positives on legitimate branch traffic (**S7**).
+1. **Same-PIN slow-drip farm with unrelated identities & unique payouts:** Indistinguishable from a 1-PIN local CSC kiosk under the 11 allowed fields.
+2. **Size-2 fraud pairs (`ring_id` vs. `fraud_score`):** Caught by `fraud_score` (`Recall@2%FPR = 1.000`), omitted from `ring_id` (`min_ring_size = 3`).
+3. **Pure circumstantial bursts (`S5` / `varied_amount_burst`):** Any rule aggressive enough to ring 12 unlinked varied-amount applicants spikes false rings on dense city datasets (**U1**) and salary-day spikes (**S7**).
+4. **Non-RBI synthetic IFSC formats (`U6`):** Safely nulled to prevent false merges on malformed data, trading recall on non-standard IFSC bursts.

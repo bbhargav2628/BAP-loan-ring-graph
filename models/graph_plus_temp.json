@@ -64,21 +64,13 @@
     "device_unique_pins",
     "device_unique_sims",
     "dropped_soft_bridges",
-    "ifsc_gap_burst",
-    "ifsc_vel_15m",
-    "ifsc_vel_1h",
-    "ifsc_vel_6h",
     "log1p_comp_size",
     "pair_overlap_max",
     "payout_unique_devices",
     "payout_unique_names",
     "payout_unique_pins",
     "payout_unique_sims",
-    "pin_gap_burst",
     "pin_mismatch_in_comp",
-    "pin_vel_15m",
-    "pin_vel_1h",
-    "pin_vel_6h",
     "pruned_soft_degree",
     "raw_device_bucket_size",
     "raw_payout_bucket_size",
@@ -104,145 +96,108 @@
   },
   "model_type": "gbdt_json",
   "platt": {
-    "a": 1.866602,
-    "b": 1.276762
+    "a": 1.403395,
+    "b": 0.74565
   },
   "trees": [
     {
       "feature": "comp_size",
-      "left": {
-        "feature": "pin_vel_6h",
-        "left": -1.049637,
-        "missing_left": true,
-        "right": 2.023548,
-        "threshold": 1.5
-      },
+      "left": -0.994643,
       "missing_left": true,
       "right": {
-        "feature": "comp_unique_pins",
+        "feature": "comp_mean_gap_min",
         "left": {
-          "feature": "comp_max_24h_share",
-          "left": -0.904159,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_unique_devices",
-            "left": 3.5,
+          "feature": "comp_hard_app_ratio",
+          "left": {
+            "feature": "soft_weight_mean",
+            "left": -0.467926,
             "missing_left": true,
-            "right": -0.511307,
-            "threshold": 17.0
+            "right": 3.5,
+            "threshold": 0.749455
           },
-          "threshold": 0.625
+          "missing_left": true,
+          "right": 3.5,
+          "threshold": 0.153846
         },
         "missing_left": true,
-        "right": 3.5,
-        "threshold": 1.5
+        "right": {
+          "feature": "device_span_days",
+          "left": 1.314161,
+          "missing_left": true,
+          "right": -0.876433,
+          "threshold": 15.979167
+        },
+        "threshold": 7662.945833
       },
       "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_unique_devices",
+      "feature": "log1p_comp_size",
+      "left": -0.977037,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_mean_gap_min",
         "left": {
-          "feature": "ifsc_gap_burst",
+          "feature": "comp_hard_app_ratio",
           "left": {
-            "feature": "active_hard_bucket_sum",
-            "left": -1.031756,
-            "missing_left": true,
-            "right": 1.179228,
-            "threshold": 8.5
-          },
-          "missing_left": true,
-          "right": 2.521618,
-          "threshold": 0.0
-        },
-        "missing_left": true,
-        "right": 3.5,
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_unique_devices",
-        "left": {
-          "feature": "ifsc_vel_1h",
-          "left": 3.5,
-          "missing_left": true,
-          "right": 2.496728,
-          "threshold": 5.5
-        },
-        "missing_left": true,
-        "right": -0.478953,
-        "threshold": 17.0
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_span_log",
-      "left": {
-        "feature": "pin_vel_1h",
-        "left": {
-          "feature": "comp_max_sim_share",
-          "left": -0.264942,
-          "missing_left": true,
-          "right": -1.02462,
-          "threshold": 0.75
-        },
-        "missing_left": true,
-        "right": 3.257765,
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_unique_pins",
-        "left": {
-          "feature": "comp_burst_gap_ratio_1h",
-          "left": -0.947693,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_max_device_share",
-            "left": 1.172559,
+            "feature": "comp_has_identity_soft",
+            "left": 0.481795,
             "missing_left": true,
             "right": 3.5,
-            "threshold": 0.074176
+            "threshold": 0.5
           },
-          "threshold": 0.055556
+          "missing_left": true,
+          "right": 3.5,
+          "threshold": 0.153846
         },
         "missing_left": true,
-        "right": 3.5,
-        "threshold": 1.5
+        "right": {
+          "feature": "device_span_days",
+          "left": 1.129821,
+          "missing_left": true,
+          "right": -0.85288,
+          "threshold": 15.979167
+        },
+        "threshold": 7662.945833
       },
-      "threshold": 0.026379
+      "threshold": 0.89588
     },
     {
       "feature": "comp_gap_burst",
       "left": {
-        "feature": "comp_unique_pins",
+        "feature": "comp_max_device_share",
         "left": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "comp_burst_gap_ratio_1h",
-            "left": -1.024909,
-            "missing_left": true,
-            "right": 1.771179,
-            "threshold": 0.055556
-          },
+          "feature": "active_hard_types_count",
+          "left": 1.16095,
           "missing_left": true,
-          "right": 2.943682,
-          "threshold": 0.572182
+          "right": 3.5,
+          "threshold": 0.5
         },
         "missing_left": true,
-        "right": 3.306433,
-        "threshold": 1.5
+        "right": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.955368,
+          "missing_left": true,
+          "right": 0.733293,
+          "threshold": 0.881944
+        },
+        "threshold": 0.833333
       },
       "missing_left": true,
       "right": {
         "feature": "comp_hard_app_ratio",
         "left": {
-          "feature": "soft_weight_mean",
-          "left": -0.701615,
+          "feature": "comp_mean_gap_min",
+          "left": {
+            "feature": "comp_amount_unique_ratio",
+            "left": -0.662041,
+            "missing_left": true,
+            "right": 0.985885,
+            "threshold": 0.10101
+          },
           "missing_left": true,
-          "right": 3.458118,
-          "threshold": 0.749455
+          "right": 3.5,
+          "threshold": 24.641667
         },
         "missing_left": true,
         "right": 3.5,
@@ -252,1207 +207,986 @@
     },
     {
       "feature": "log1p_comp_size",
-      "left": {
-        "feature": "ifsc_gap_burst",
-        "left": -1.011967,
-        "missing_left": true,
-        "right": 2.231724,
-        "threshold": 0.572182
-      },
+      "left": -0.941855,
       "missing_left": true,
       "right": {
-        "feature": "comp_median_gap_min",
+        "feature": "comp_mean_gap_min",
         "left": {
-          "feature": "comp_mean_gap_min",
-          "left": {
-            "feature": "log1p_comp_size",
-            "left": 2.356416,
-            "missing_left": true,
-            "right": -0.80464,
-            "threshold": 2.673554
-          },
+          "feature": "comp_max_device_share",
+          "left": -0.491212,
           "missing_left": true,
-          "right": 3.104328,
-          "threshold": 24.133333
+          "right": {
+            "feature": "comp_span_log",
+            "left": 2.385209,
+            "missing_left": true,
+            "right": 3.5,
+            "threshold": 0.161704
+          },
+          "threshold": 0.059028
         },
         "missing_left": true,
         "right": {
-          "feature": "payout_unique_names",
-          "left": -1.003793,
+          "feature": "device_span_days",
+          "left": 1.018899,
           "missing_left": true,
-          "right": 1.617557,
-          "threshold": 1.5
+          "right": -0.915871,
+          "threshold": 11.242488
         },
-        "threshold": 4391.391667
+        "threshold": 7662.945833
       },
       "threshold": 0.89588
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_unique_devices",
-        "left": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "active_hard_bucket_sum",
-            "left": -0.999851,
-            "missing_left": true,
-            "right": 0.661878,
-            "threshold": 9.5
-          },
-          "missing_left": true,
-          "right": 1.898699,
-          "threshold": 0.572182
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "active_hard_bucket_max",
-          "left": 0.573004,
-          "missing_left": true,
-          "right": 2.037385,
-          "threshold": 0.5
-        },
-        "threshold": 1.5
-      },
+      "feature": "comp_unique_sims",
+      "left": -0.923641,
       "missing_left": true,
       "right": {
-        "feature": "comp_span_hours",
+        "feature": "comp_mean_gap_min",
         "left": {
-          "feature": "comp_max_sim_share",
-          "left": -0.816043,
-          "missing_left": true,
-          "right": 2.015156,
-          "threshold": 0.087121
-        },
-        "missing_left": true,
-        "right": 2.287565,
-        "threshold": 1.791667
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_unique_devices",
-        "left": {
-          "feature": "ifsc_vel_15m",
+          "feature": "comp_hard_app_ratio",
           "left": {
-            "feature": "comp_shared_entity_ratio",
-            "left": -0.998374,
+            "feature": "comp_has_identity_soft",
+            "left": 0.094839,
             "missing_left": true,
-            "right": 0.51136,
-            "threshold": 0.904545
-          },
-          "missing_left": true,
-          "right": 1.657615,
-          "threshold": 0.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "active_hard_bucket_sum",
-          "left": 0.510676,
-          "missing_left": true,
-          "right": 1.737673,
-          "threshold": 0.5
-        },
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_hard_app_ratio",
-        "left": {
-          "feature": "soft_weight_mean",
-          "left": -0.631776,
-          "missing_left": true,
-          "right": {
-            "feature": "ifsc_vel_6h",
-            "left": 0.37017,
-            "missing_left": true,
-            "right": 1.762965,
-            "threshold": 1.5
-          },
-          "threshold": 0.749455
-        },
-        "missing_left": true,
-        "right": 1.912758,
-        "threshold": 0.153846
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_unique_devices",
-      "left": {
-        "feature": "device_unique_pin3",
-        "left": {
-          "feature": "pin_vel_1h",
-          "left": {
-            "feature": "pin_vel_1h",
-            "left": -1.014502,
-            "missing_left": true,
-            "right": -0.34508,
+            "right": 2.454616,
             "threshold": 0.5
           },
           "missing_left": true,
-          "right": 1.350675,
-          "threshold": 1.5
+          "right": 2.88367,
+          "threshold": 0.153846
         },
         "missing_left": true,
-        "right": 1.647125,
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_hard_app_ratio",
-        "left": {
-          "feature": "soft_weight_mean",
-          "left": -0.568857,
+        "right": {
+          "feature": "device_span_days",
+          "left": 0.887154,
           "missing_left": true,
-          "right": {
-            "feature": "comp_unique_devices",
-            "left": 0.116423,
-            "missing_left": true,
-            "right": 1.687386,
-            "threshold": 2.5
-          },
-          "threshold": 0.749455
+          "right": -0.891793,
+          "threshold": 11.242488
         },
-        "missing_left": true,
-        "right": 1.73928,
-        "threshold": 0.153846
+        "threshold": 7662.945833
       },
       "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_max_device_share",
-        "left": 1.201601,
-        "missing_left": true,
-        "right": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "active_hard_bucket_sum",
-            "left": -0.995847,
-            "missing_left": true,
-            "right": 0.359668,
-            "threshold": 9.5
-          },
-          "missing_left": true,
-          "right": 1.352771,
-          "threshold": 0.572182
-        },
-        "threshold": 0.833333
-      },
+      "feature": "log1p_comp_size",
+      "left": -0.904713,
       "missing_left": true,
       "right": {
-        "feature": "comp_hard_app_ratio",
+        "feature": "comp_median_gap_min",
         "left": {
-          "feature": "soft_weight_mean",
-          "left": -0.568866,
+          "feature": "comp_unique_devices",
+          "left": {
+            "feature": "comp_median_gap_min",
+            "left": 2.124724,
+            "missing_left": true,
+            "right": 1.084455,
+            "threshold": 4055.266667
+          },
+          "missing_left": true,
+          "right": -0.476757,
+          "threshold": 17.0
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "device_span_days",
+          "left": 0.598805,
+          "missing_left": true,
+          "right": -0.868072,
+          "threshold": 11.242488
+        },
+        "threshold": 7623.883333
+      },
+      "threshold": 0.89588
+    },
+    {
+      "feature": "comp_size",
+      "left": -0.884864,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_span_hours",
+        "left": {
+          "feature": "comp_payout_to_app_ratio",
+          "left": 2.04982,
           "missing_left": true,
           "right": {
-            "feature": "comp_max_sim_share",
-            "left": 1.402801,
+            "feature": "comp_max_payout_share",
+            "left": 1.482837,
             "missing_left": true,
-            "right": 0.264915,
-            "threshold": 0.291667
+            "right": -0.053657,
+            "threshold": 0.225
           },
-          "threshold": 0.749455
+          "threshold": 0.961538
         },
         "missing_left": true,
-        "right": 1.512153,
-        "threshold": 0.153846
+        "right": -0.704441,
+        "threshold": 1541.025
       },
-      "threshold": 0.0
+      "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_max_device_share",
-        "left": {
-          "feature": "active_hard_bucket_max",
-          "left": 0.314046,
-          "missing_left": true,
-          "right": 1.261006,
-          "threshold": 0.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "ifsc_vel_1h",
-          "left": {
-            "feature": "comp_shared_entity_ratio",
-            "left": -1.005726,
-            "missing_left": true,
-            "right": 0.268374,
-            "threshold": 0.904545
-          },
-          "missing_left": true,
-          "right": 1.176229,
-          "threshold": 0.5
-        },
-        "threshold": 0.833333
-      },
+      "feature": "comp_size",
+      "left": -0.863914,
       "missing_left": true,
       "right": {
-        "feature": "comp_max_device_share",
+        "feature": "comp_median_gap_min",
         "left": {
-          "feature": "comp_burst_gap_ratio_1h",
-          "left": 1.166271,
-          "missing_left": true,
-          "right": -0.6472,
-          "threshold": 0.877778
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_gap_burst",
-          "left": 0.322266,
+          "feature": "comp_hard_app_ratio",
+          "left": {
+            "feature": "soft_weight_mean",
+            "left": -0.697251,
+            "missing_left": true,
+            "right": 1.345478,
+            "threshold": 0.749455
+          },
           "missing_left": true,
           "right": {
-            "feature": "comp_size",
-            "left": 0.458008,
+            "feature": "comp_median_gap_min",
+            "left": 1.794173,
             "missing_left": true,
-            "right": 1.419336,
-            "threshold": 2.5
+            "right": 0.764637,
+            "threshold": 4055.266667
           },
-          "threshold": 0.0
-        },
-        "threshold": 0.074176
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_max_device_share",
-        "left": {
-          "feature": "active_hard_bucket_max",
-          "left": 0.285076,
-          "missing_left": true,
-          "right": 1.178619,
-          "threshold": 0.5
+          "threshold": 0.153846
         },
         "missing_left": true,
         "right": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "active_hard_bucket_sum",
-            "left": -1.019901,
-            "missing_left": true,
-            "right": 0.184387,
-            "threshold": 9.5
-          },
+          "feature": "comp_device_to_app_ratio",
+          "left": -0.798613,
           "missing_left": true,
-          "right": 1.126118,
-          "threshold": 0.572182
+          "right": 0.065023,
+          "threshold": 0.416667
         },
-        "threshold": 0.833333
+        "threshold": 7623.883333
       },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.841714,
       "missing_left": true,
       "right": {
-        "feature": "comp_max_device_share",
+        "feature": "comp_median_gap_min",
         "left": {
-          "feature": "comp_median_gap_min",
-          "left": -0.622856,
-          "missing_left": true,
-          "right": 1.080633,
-          "threshold": 15.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_gap_burst",
-          "left": 0.2224,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_size",
-            "left": 0.421492,
-            "missing_left": true,
-            "right": 1.315797,
-            "threshold": 2.5
-          },
-          "threshold": 0.0
-        },
-        "threshold": 0.074176
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_unique_devices",
-        "left": {
-          "feature": "ifsc_gap_burst",
+          "feature": "comp_hard_app_ratio",
           "left": {
-            "feature": "active_hard_bucket_sum",
-            "left": -1.040464,
+            "feature": "comp_has_identity_soft",
+            "left": -0.196154,
             "missing_left": true,
-            "right": 0.108079,
-            "threshold": 9.5
-          },
-          "missing_left": true,
-          "right": 1.038422,
-          "threshold": 0.572182
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_mean_gap_min",
-          "left": 0.218739,
-          "missing_left": true,
-          "right": 1.096027,
-          "threshold": 24.133333
-        },
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_mean_gap_min",
-        "left": {
-          "feature": "comp_unique_sims",
-          "left": {
-            "feature": "comp_mean_gap_min",
-            "left": 1.173448,
-            "missing_left": true,
-            "right": 0.225629,
-            "threshold": 16.583333
-          },
-          "missing_left": true,
-          "right": -0.714086,
-          "threshold": 11.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_gap_burst",
-          "left": 0.13046,
-          "missing_left": true,
-          "right": 1.274062,
-          "threshold": 0.0
-        },
-        "threshold": 24.133333
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_max_device_share",
-        "left": {
-          "feature": "active_hard_bucket_sum",
-          "left": 0.207624,
-          "missing_left": true,
-          "right": 1.050497,
-          "threshold": 0.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "device_unique_pin3",
-          "left": {
-            "feature": "ifsc_vel_15m",
-            "left": -1.090001,
-            "missing_left": true,
-            "right": 0.977179,
+            "right": 1.427646,
             "threshold": 0.5
           },
           "missing_left": true,
-          "right": 1.018179,
-          "threshold": 1.5
+          "right": {
+            "feature": "comp_median_gap_min",
+            "left": 1.603281,
+            "missing_left": true,
+            "right": 0.678201,
+            "threshold": 4055.266667
+          },
+          "threshold": 0.153846
         },
-        "threshold": 0.833333
+        "missing_left": true,
+        "right": {
+          "feature": "device_span_days",
+          "left": 0.915404,
+          "missing_left": true,
+          "right": -0.861756,
+          "threshold": 8.5
+        },
+        "threshold": 7623.883333
       },
+      "threshold": 1.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": -0.818148,
       "missing_left": true,
       "right": {
-        "feature": "comp_span_hours",
+        "feature": "comp_median_gap_min",
         "left": {
-          "feature": "comp_unique_sims",
+          "feature": "comp_shared_entity_ratio",
           "left": {
-            "feature": "pin_vel_1h",
-            "left": 0.150246,
+            "feature": "soft_weight_mean",
+            "left": -0.435547,
             "missing_left": true,
-            "right": 1.10342,
+            "right": 1.13301,
+            "threshold": 0.749455
+          },
+          "missing_left": true,
+          "right": {
+            "feature": "comp_median_gap_min",
+            "left": 1.45532,
+            "missing_left": true,
+            "right": 0.603987,
+            "threshold": 4055.266667
+          },
+          "threshold": 0.160256
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "device_span_days",
+          "left": 0.8226,
+          "missing_left": true,
+          "right": -0.83773,
+          "threshold": 8.5
+        },
+        "threshold": 7623.883333
+      },
+      "threshold": 0.89588
+    },
+    {
+      "feature": "comp_size",
+      "left": -0.793138,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_pins",
+        "left": {
+          "feature": "comp_median_gap_min",
+          "left": {
+            "feature": "comp_hard_app_ratio",
+            "left": 0.357984,
+            "missing_left": true,
+            "right": 1.344174,
+            "threshold": 0.153846
+          },
+          "missing_left": true,
+          "right": -1.137216,
+          "threshold": 2884.5
+        },
+        "missing_left": true,
+        "right": 1.488619,
+        "threshold": 1.5
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_size",
+      "left": -0.766645,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_median_gap_min",
+        "left": {
+          "feature": "comp_hard_app_ratio",
+          "left": {
+            "feature": "comp_mean_gap_min",
+            "left": -0.309957,
+            "missing_left": true,
+            "right": 1.163082,
+            "threshold": 24.641667
+          },
+          "missing_left": true,
+          "right": {
+            "feature": "comp_median_gap_min",
+            "left": 1.282724,
+            "missing_left": true,
+            "right": 0.46479,
+            "threshold": 4055.266667
+          },
+          "threshold": 0.153846
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_span_hours",
+          "left": 0.308773,
+          "missing_left": true,
+          "right": -0.725469,
+          "threshold": 371.958333
+        },
+        "threshold": 7623.883333
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.738677,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_median_gap_min",
+        "left": {
+          "feature": "comp_hard_app_ratio",
+          "left": {
+            "feature": "comp_mean_gap_min",
+            "left": -0.279894,
+            "missing_left": true,
+            "right": 1.061056,
+            "threshold": 24.641667
+          },
+          "missing_left": true,
+          "right": {
+            "feature": "comp_median_gap_min",
+            "left": 1.215009,
+            "missing_left": true,
+            "right": 0.416717,
+            "threshold": 4055.266667
+          },
+          "threshold": 0.153846
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "device_span_days",
+          "left": 0.684432,
+          "missing_left": true,
+          "right": -0.766511,
+          "threshold": 8.5
+        },
+        "threshold": 7623.883333
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "log1p_comp_size",
+      "left": -0.709286,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_pins",
+        "left": {
+          "feature": "comp_max_24h_share",
+          "left": -1.140852,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_mean_gap_min",
+            "left": 0.280127,
+            "missing_left": true,
+            "right": 1.099462,
+            "threshold": 24.641667
+          },
+          "threshold": 0.625
+        },
+        "missing_left": true,
+        "right": 1.303504,
+        "threshold": 1.5
+      },
+      "threshold": 0.89588
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.678575,
+      "missing_left": true,
+      "right": {
+        "feature": "pin_mismatch_in_comp",
+        "left": {
+          "feature": "device_span_days",
+          "left": {
+            "feature": "comp_pin_ifsc_pairs",
+            "left": 0.310409,
+            "missing_left": true,
+            "right": 1.106894,
             "threshold": 1.5
           },
           "missing_left": true,
-          "right": -0.686254,
-          "threshold": 11.5
+          "right": {
+            "feature": "comp_channel_count",
+            "left": -0.895705,
+            "missing_left": true,
+            "right": 0.090822,
+            "threshold": 2.5
+          },
+          "threshold": 4.248455
         },
         "missing_left": true,
-        "right": 1.201657,
-        "threshold": 1.791667
+        "right": 1.184014,
+        "threshold": 0.5
       },
-      "threshold": 0.0
+      "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
+      "feature": "comp_size",
+      "left": -0.646693,
+      "missing_left": true,
+      "right": {
         "feature": "comp_payout_to_app_ratio",
-        "left": 1.001726,
+        "left": 1.139088,
         "missing_left": true,
         "right": {
-          "feature": "ifsc_vel_1h",
+          "feature": "soft_weight_mean",
           "left": {
-            "feature": "comp_amount_unique_ratio",
-            "left": 0.606184,
+            "feature": "device_unique_pin3",
+            "left": -0.656418,
             "missing_left": true,
-            "right": -1.088584,
-            "threshold": 0.41875
+            "right": 1.05216,
+            "threshold": 1.5
           },
           "missing_left": true,
-          "right": 1.01441,
-          "threshold": 0.5
+          "right": {
+            "feature": "comp_size",
+            "left": 0.167364,
+            "missing_left": true,
+            "right": 1.186011,
+            "threshold": 4.5
+          },
+          "threshold": 0.749455
         },
         "threshold": 0.961538
       },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_hard_app_ratio",
-        "left": {
-          "feature": "comp_mean_gap_min",
-          "left": {
-            "feature": "comp_amount_unique_ratio",
-            "left": -0.659628,
-            "missing_left": true,
-            "right": 0.198593,
-            "threshold": 0.10101
-          },
-          "missing_left": true,
-          "right": 1.000719,
-          "threshold": 24.133333
-        },
-        "missing_left": true,
-        "right": 1.145836,
-        "threshold": 0.153846
-      },
-      "threshold": 0.0
+      "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
-      "left": {
+      "feature": "comp_size",
+      "left": -0.613834,
+      "missing_left": true,
+      "right": {
         "feature": "comp_unique_pins",
         "left": {
-          "feature": "pin_vel_6h",
-          "left": {
-            "feature": "comp_max_device_share",
-            "left": 0.31988,
+          "feature": "comp_max_24h_share",
+          "left": -1.048128,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_mean_gap_min",
+            "left": 0.191307,
             "missing_left": true,
-            "right": -1.191588,
-            "threshold": 0.833333
+            "right": 0.954747,
+            "threshold": 24.641667
+          },
+          "threshold": 0.625
+        },
+        "missing_left": true,
+        "right": 1.152505,
+        "threshold": 1.5
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.580231,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_unique_pins",
+        "left": {
+          "feature": "comp_median_gap_min",
+          "left": {
+            "feature": "comp_span_log",
+            "left": 0.187758,
+            "missing_left": true,
+            "right": 0.955694,
+            "threshold": 0.161704
+          },
+          "missing_left": true,
+          "right": -1.005838,
+          "threshold": 2884.5
+        },
+        "missing_left": true,
+        "right": 1.109162,
+        "threshold": 1.5
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.546146,
+      "missing_left": true,
+      "right": {
+        "feature": "pin_mismatch_in_comp",
+        "left": {
+          "feature": "device_span_days",
+          "left": {
+            "feature": "comp_shared_entity_ratio",
+            "left": 0.130041,
+            "missing_left": true,
+            "right": 0.900824,
+            "threshold": 0.160256
           },
           "missing_left": true,
           "right": {
-            "feature": "pin_vel_6h",
-            "left": -0.032053,
+            "feature": "comp_gap_burst",
+            "left": -0.736127,
             "missing_left": true,
-            "right": 0.818167,
-            "threshold": 3.5
+            "right": -0.060123,
+            "threshold": 0.0
           },
-          "threshold": 1.5
+          "threshold": 4.248455
         },
         "missing_left": true,
-        "right": 1.098013,
-        "threshold": 1.5
+        "right": 1.005459,
+        "threshold": 0.5
       },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_mean_gap_min",
-        "left": {
-          "feature": "comp_unique_sims",
-          "left": {
-            "feature": "comp_mean_gap_min",
-            "left": 1.007732,
-            "missing_left": true,
-            "right": 0.098901,
-            "threshold": 16.583333
-          },
-          "missing_left": true,
-          "right": -0.634156,
-          "threshold": 11.5
-        },
-        "missing_left": true,
-        "right": 1.10189,
-        "threshold": 24.133333
-      },
-      "threshold": 0.0
+      "threshold": 1.5
     },
     {
-      "feature": "comp_gap_burst",
+      "feature": "comp_unique_pins",
       "left": {
-        "feature": "comp_max_device_share",
+        "feature": "comp_burst_gap_ratio_1h",
         "left": {
-          "feature": "comp_mean_gap_min",
-          "left": 0.108928,
+          "feature": "comp_max_sim_share",
+          "left": -0.97028,
           "missing_left": true,
-          "right": 0.866235,
-          "threshold": 24.133333
+          "right": -0.50471,
+          "threshold": 0.75
         },
         "missing_left": true,
         "right": {
-          "feature": "comp_median_gap_min",
+          "feature": "comp_hard_app_ratio",
           "left": {
-            "feature": "active_device_bucket_size",
-            "left": -0.706342,
+            "feature": "soft_weight_mean",
+            "left": -0.677831,
             "missing_left": true,
-            "right": 1.135197,
+            "right": 0.557896,
+            "threshold": 0.749455
+          },
+          "missing_left": true,
+          "right": 0.961275,
+          "threshold": 0.153846
+        },
+        "threshold": 0.055556
+      },
+      "missing_left": true,
+      "right": 1.039843,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_pins",
+      "left": {
+        "feature": "soft_weight_mean",
+        "left": {
+          "feature": "device_peak_24h_ratio",
+          "left": -0.92883,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_hard_app_ratio",
+            "left": -0.519637,
+            "missing_left": true,
+            "right": 0.73074,
+            "threshold": 0.153846
+          },
+          "threshold": 0.75
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_unique_payouts",
+          "left": {
+            "feature": "comp_unique_devices",
+            "left": 0.385832,
+            "missing_left": true,
+            "right": -0.384363,
             "threshold": 2.5
           },
           "missing_left": true,
-          "right": -1.52275,
-          "threshold": 4391.391667
+          "right": 1.019662,
+          "threshold": 4.5
         },
-        "threshold": 0.833333
+        "threshold": 0.712982
       },
       "missing_left": true,
-      "right": {
-        "feature": "comp_span_hours",
+      "right": 1.005109,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_hard_app_ratio",
+      "left": {
+        "feature": "soft_weight_mean",
         "left": {
           "feature": "comp_max_sim_share",
-          "left": -0.609792,
+          "left": -0.817418,
+          "missing_left": true,
+          "right": -0.386407,
+          "threshold": 0.291667
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_max_payout_share",
+          "left": 0.952297,
           "missing_left": true,
           "right": {
-            "feature": "pin_vel_1h",
-            "left": 0.052645,
-            "missing_left": true,
-            "right": 0.948526,
-            "threshold": 1.5
-          },
-          "threshold": 0.087121
-        },
-        "missing_left": true,
-        "right": 1.055679,
-        "threshold": 1.791667
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "comp_max_sim_share",
-        "left": {
-          "feature": "comp_hard_app_ratio",
-          "left": {
-            "feature": "comp_soft_density",
-            "left": -0.628041,
-            "missing_left": true,
-            "right": 0.604633,
-            "threshold": 0.994505
-          },
-          "missing_left": true,
-          "right": 1.131041,
-          "threshold": 0.153846
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "ifsc_gap_burst",
-          "left": -0.884099,
-          "missing_left": true,
-          "right": 0.857389,
-          "threshold": 0.572182
-        },
-        "threshold": 0.75
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "active_device_bucket_size",
-        "left": 0.40701,
-        "missing_left": true,
-        "right": -1.618549,
-        "threshold": 1.5
-      },
-      "threshold": 4391.391667
-    },
-    {
-      "feature": "comp_mean_gap_min",
-      "left": {
-        "feature": "comp_unique_sims",
-        "left": {
-          "feature": "ifsc_vel_1h",
-          "left": -0.870551,
-          "missing_left": true,
-          "right": 0.779676,
-          "threshold": 0.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_hard_app_ratio",
-          "left": {
-            "feature": "comp_mean_gap_min",
-            "left": -0.364382,
-            "missing_left": true,
-            "right": 0.93139,
-            "threshold": 24.133333
-          },
-          "missing_left": true,
-          "right": {
-            "feature": "comp_mean_gap_min",
-            "left": 1.127946,
-            "missing_left": true,
-            "right": 0.255276,
-            "threshold": 3779.515351
-          },
-          "threshold": 0.153846
-        },
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "comp_unique_pins",
-        "left": -1.466364,
-        "missing_left": true,
-        "right": 0.542358,
-        "threshold": 1.5
-      },
-      "threshold": 6628.4
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "comp_span_log",
-        "left": {
-          "feature": "ifsc_gap_burst",
-          "left": -0.827924,
-          "missing_left": true,
-          "right": 0.890451,
-          "threshold": 0.833301
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_hard_app_ratio",
-          "left": {
             "feature": "comp_median_gap_min",
-            "left": -0.450252,
+            "left": -0.406076,
             "missing_left": true,
-            "right": 0.859454,
-            "threshold": 15.5
+            "right": 0.502045,
+            "threshold": 23.5
           },
-          "missing_left": true,
-          "right": 1.047506,
-          "threshold": 0.153846
+          "threshold": 0.148352
         },
-        "threshold": 0.0493
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.334929,
-        "missing_left": true,
-        "right": -1.378921,
-        "threshold": 4.248455
-      },
-      "threshold": 4391.391667
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "comp_unique_sims",
-        "left": {
-          "feature": "ifsc_gap_burst",
-          "left": -0.837819,
-          "missing_left": true,
-          "right": 0.729147,
-          "threshold": 0.572182
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "active_hard_bucket_max",
-          "left": {
-            "feature": "comp_soft_density",
-            "left": -0.56434,
-            "missing_left": true,
-            "right": 0.575822,
-            "threshold": 0.994505
-          },
-          "missing_left": true,
-          "right": 1.047555,
-          "threshold": 0.5
-        },
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.316655,
-        "missing_left": true,
-        "right": -1.295817,
-        "threshold": 4.248455
-      },
-      "threshold": 4391.391667
-    },
-    {
-      "feature": "comp_max_device_share",
-      "left": {
-        "feature": "comp_hard_app_ratio",
-        "left": {
-          "feature": "comp_mean_gap_min",
-          "left": {
-            "feature": "ifsc_gap_burst",
-            "left": -0.658732,
-            "missing_left": true,
-            "right": 0.159714,
-            "threshold": 0.873717
-          },
-          "missing_left": true,
-          "right": 0.739354,
-          "threshold": 24.133333
-        },
-        "missing_left": true,
-        "right": 0.92726,
-        "threshold": 0.153846
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_unique_pin3",
-        "left": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "device_peak_24h_ratio",
-            "left": -1.23682,
-            "missing_left": true,
-            "right": -0.702057,
-            "threshold": 0.75
-          },
-          "missing_left": true,
-          "right": 0.690537,
-          "threshold": 0.572182
-        },
-        "missing_left": true,
-        "right": 0.875571,
-        "threshold": 1.5
-      },
-      "threshold": 0.833333
-    },
-    {
-      "feature": "comp_gap_burst",
-      "left": {
-        "feature": "comp_unique_pins",
-        "left": {
-          "feature": "ifsc_gap_burst",
-          "left": {
-            "feature": "soft_clustering_coeff",
-            "left": -1.046211,
-            "missing_left": true,
-            "right": 0.300691,
-            "threshold": 0.166667
-          },
-          "missing_left": true,
-          "right": 0.776011,
-          "threshold": 0.572182
-        },
-        "missing_left": true,
-        "right": 0.804914,
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "log1p_comp_size",
-        "left": -0.138007,
-        "missing_left": true,
-        "right": {
-          "feature": "comp_max_device_share",
-          "left": {
-            "feature": "soft_weight_mean",
-            "left": -0.449872,
-            "missing_left": true,
-            "right": 0.652586,
-            "threshold": 0.720909
-          },
-          "missing_left": true,
-          "right": 0.939994,
-          "threshold": 0.087121
-        },
-        "threshold": 1.242453
-      },
-      "threshold": 0.0
-    },
-    {
-      "feature": "comp_mean_gap_min",
-      "left": {
-        "feature": "comp_unique_sims",
-        "left": {
-          "feature": "ifsc_vel_15m",
-          "left": {
-            "feature": "comp_span_log",
-            "left": -0.806115,
-            "missing_left": true,
-            "right": 0.080337,
-            "threshold": 0.0493
-          },
-          "missing_left": true,
-          "right": 0.786529,
-          "threshold": 0.5
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_max_device_share",
-          "left": {
-            "feature": "soft_weight_mean",
-            "left": -0.521665,
-            "missing_left": true,
-            "right": 0.681783,
-            "threshold": 0.720909
-          },
-          "missing_left": true,
-          "right": {
-            "feature": "comp_mean_gap_min",
-            "left": 1.05733,
-            "missing_left": true,
-            "right": 0.223457,
-            "threshold": 3779.515351
-          },
-          "threshold": 0.087121
-        },
-        "threshold": 2.5
+        "threshold": 0.749455
       },
       "missing_left": true,
       "right": {
         "feature": "device_peak_24h_ratio",
-        "left": -1.204192,
-        "missing_left": true,
-        "right": 0.277848,
-        "threshold": 0.75
-      },
-      "threshold": 6628.4
-    },
-    {
-      "feature": "comp_max_device_share",
-      "left": {
-        "feature": "comp_span_hours",
         "left": {
-          "feature": "comp_unique_sims",
-          "left": {
-            "feature": "comp_max_payout_share",
-            "left": 0.770027,
-            "missing_left": true,
-            "right": -0.13603,
-            "threshold": 0.416667
-          },
+          "feature": "pin_mismatch_in_comp",
+          "left": -0.619167,
           "missing_left": true,
-          "right": -0.606833,
-          "threshold": 11.5
-        },
-        "missing_left": true,
-        "right": 0.82604,
-        "threshold": 1.791667
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_unique_pins",
-        "left": {
-          "feature": "ifsc_vel_6h",
-          "left": {
-            "feature": "device_peak_24h_ratio",
-            "left": -1.170373,
-            "missing_left": true,
-            "right": -0.577631,
-            "threshold": 0.75
-          },
-          "missing_left": true,
-          "right": 0.575369,
-          "threshold": 1.5
-        },
-        "missing_left": true,
-        "right": 0.785224,
-        "threshold": 1.5
-      },
-      "threshold": 0.833333
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "comp_hard_app_ratio",
-        "left": {
-          "feature": "ifsc_vel_6h",
-          "left": {
-            "feature": "soft_clustering_coeff",
-            "left": -0.737711,
-            "missing_left": true,
-            "right": 0.203657,
-            "threshold": 0.99359
-          },
-          "missing_left": true,
-          "right": {
-            "feature": "comp_max_sim_share",
-            "left": -0.040432,
-            "missing_left": true,
-            "right": 0.795668,
-            "threshold": 0.087121
-          },
-          "threshold": 1.5
-        },
-        "missing_left": true,
-        "right": 0.935926,
-        "threshold": 0.153846
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.100612,
-        "missing_left": true,
-        "right": -1.115082,
-        "threshold": 8.5
-      },
-      "threshold": 4391.391667
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "comp_size",
-        "left": {
-          "feature": "ifsc_vel_15m",
-          "left": -0.65094,
-          "missing_left": true,
-          "right": 0.716332,
+          "right": 0.785062,
           "threshold": 0.5
         },
         "missing_left": true,
-        "right": {
-          "feature": "comp_unique_devices",
-          "left": 0.981351,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_span_hours",
-            "left": -0.2622,
-            "missing_left": true,
-            "right": 0.587663,
-            "threshold": 1.791667
-          },
-          "threshold": 11.5
-        },
-        "threshold": 2.5
+        "right": 0.992226,
+        "threshold": 0.75
       },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.09444,
-        "missing_left": true,
-        "right": -1.075447,
-        "threshold": 8.5
-      },
-      "threshold": 4391.391667
+      "threshold": 0.153846
     },
     {
-      "feature": "comp_mean_gap_min",
+      "feature": "comp_unique_pins",
       "left": {
-        "feature": "comp_size",
+        "feature": "comp_burst_gap_ratio_1h",
         "left": {
-          "feature": "ifsc_gap_burst",
+          "feature": "raw_device_bucket_size",
+          "left": -0.405244,
+          "missing_left": true,
+          "right": -0.868278,
+          "threshold": 1.5
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_mean_gap_min",
           "left": {
-            "feature": "comp_unique_devices",
-            "left": -0.683576,
+            "feature": "comp_median_gap_min",
+            "left": 0.975937,
             "missing_left": true,
-            "right": -0.092325,
+            "right": -0.289365,
+            "threshold": 3.975
+          },
+          "missing_left": true,
+          "right": 0.762869,
+          "threshold": 24.641667
+        },
+        "threshold": 0.055556
+      },
+      "missing_left": true,
+      "right": 0.948735,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_sims",
+      "left": -0.378353,
+      "missing_left": true,
+      "right": {
+        "feature": "comp_payout_to_app_ratio",
+        "left": 0.862184,
+        "missing_left": true,
+        "right": {
+          "feature": "soft_weight_mean",
+          "left": {
+            "feature": "device_unique_pin3",
+            "left": -0.522213,
+            "missing_left": true,
+            "right": 0.741594,
             "threshold": 1.5
           },
           "missing_left": true,
-          "right": 0.669163,
-          "threshold": 0.833301
-        },
-        "missing_left": true,
-        "right": {
-          "feature": "comp_max_device_share",
-          "left": {
-            "feature": "comp_has_identity_soft",
-            "left": -0.241359,
-            "missing_left": true,
-            "right": 0.505022,
-            "threshold": 0.5
-          },
-          "missing_left": true,
           "right": {
-            "feature": "comp_mean_gap_min",
-            "left": 0.974863,
+            "feature": "log1p_comp_size",
+            "left": 0.019374,
             "missing_left": true,
-            "right": 0.173699,
-            "threshold": 3779.515351
+            "right": 0.94034,
+            "threshold": 1.700599
           },
-          "threshold": 0.087121
+          "threshold": 0.749455
         },
-        "threshold": 2.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.090109,
-        "missing_left": true,
-        "right": -1.032044,
-        "threshold": 8.5
-      },
-      "threshold": 6628.4
-    },
-    {
-      "feature": "comp_median_gap_min",
-      "left": {
-        "feature": "active_hard_bucket_max",
-        "left": {
-          "feature": "pin_vel_6h",
-          "left": {
-            "feature": "comp_max_sim_share",
-            "left": 0.070513,
-            "missing_left": true,
-            "right": -0.709294,
-            "threshold": 0.366667
-          },
-          "missing_left": true,
-          "right": {
-            "feature": "comp_max_sim_share",
-            "left": -0.043847,
-            "missing_left": true,
-            "right": 0.745319,
-            "threshold": 0.087121
-          },
-          "threshold": 1.5
-        },
-        "missing_left": true,
-        "right": 0.890463,
-        "threshold": 0.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": 0.085597,
-        "missing_left": true,
-        "right": -1.010735,
-        "threshold": 8.5
-      },
-      "threshold": 4391.391667
-    },
-    {
-      "feature": "comp_unique_devices",
-      "left": {
-        "feature": "device_peak_24h_count",
-        "left": {
-          "feature": "pin_vel_6h",
-          "left": {
-            "feature": "comp_device_to_app_ratio",
-            "left": -0.1001,
-            "missing_left": true,
-            "right": -0.93266,
-            "threshold": 0.095455
-          },
-          "missing_left": true,
-          "right": 0.34792,
-          "threshold": 1.5
-        },
-        "missing_left": true,
-        "right": 0.770423,
-        "threshold": 1.5
-      },
-      "missing_left": true,
-      "right": {
-        "feature": "active_hard_bucket_max",
-        "left": {
-          "feature": "pin_vel_6h",
-          "left": -0.264575,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_unique_sims",
-            "left": 0.59306,
-            "missing_left": true,
-            "right": -0.039701,
-            "threshold": 11.5
-          },
-          "threshold": 1.5
-        },
-        "missing_left": true,
-        "right": 0.764023,
-        "threshold": 0.5
+        "threshold": 0.961538
       },
       "threshold": 1.5
     },
     {
-      "feature": "comp_median_gap_min",
+      "feature": "comp_unique_pins",
       "left": {
-        "feature": "comp_mean_gap_min",
+        "feature": "comp_soft_density",
         "left": {
-          "feature": "pin_vel_15m",
-          "left": -0.482102,
-          "missing_left": true,
-          "right": {
-            "feature": "comp_max_sim_share",
-            "left": -0.38812,
+          "feature": "comp_amount_cv",
+          "left": {
+            "feature": "comp_span_hours",
+            "left": -0.332965,
             "missing_left": true,
-            "right": 0.727251,
-            "threshold": 0.105556
+            "right": -0.691508,
+            "threshold": 0.333333
           },
-          "threshold": 0.5
+          "missing_left": true,
+          "right": 0.184032,
+          "threshold": 0.63601
         },
         "missing_left": true,
-        "right": 0.797027,
-        "threshold": 24.133333
+        "right": {
+          "feature": "comp_size",
+          "left": {
+            "feature": "comp_max_device_share",
+            "left": -0.477388,
+            "missing_left": true,
+            "right": 0.175753,
+            "threshold": 0.291667
+          },
+          "missing_left": true,
+          "right": 0.874401,
+          "threshold": 4.5
+        },
+        "threshold": 0.994505
+      },
+      "missing_left": true,
+      "right": 0.892224,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_pin_ifsc_pairs",
+      "left": {
+        "feature": "comp_soft_density",
+        "left": {
+          "feature": "comp_max_sim_share",
+          "left": -0.734425,
+          "missing_left": true,
+          "right": -0.310397,
+          "threshold": 0.75
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_mean_gap_min",
+          "left": 1.035659,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_mean_gap_min",
+            "left": -0.470886,
+            "missing_left": true,
+            "right": 0.541983,
+            "threshold": 24.641667
+          },
+          "threshold": 7.961538
+        },
+        "threshold": 0.994505
       },
       "missing_left": true,
       "right": {
         "feature": "device_span_days",
-        "left": -0.015676,
+        "left": 0.83669,
         "missing_left": true,
-        "right": -0.955904,
-        "threshold": 11.242488
+        "right": {
+          "feature": "comp_shared_entity_ratio",
+          "left": -0.658647,
+          "missing_left": true,
+          "right": 0.621477,
+          "threshold": 0.916084
+        },
+        "threshold": 39.058333
       },
-      "threshold": 4391.391667
+      "threshold": 1.5
     },
     {
-      "feature": "comp_median_gap_min",
+      "feature": "comp_pin_ifsc_pairs",
       "left": {
-        "feature": "comp_pin_ifsc_pairs",
+        "feature": "comp_soft_density",
         "left": {
-          "feature": "pin_vel_6h",
-          "left": {
-            "feature": "soft_clustering_coeff",
-            "left": -0.64478,
-            "missing_left": true,
-            "right": 0.19712,
-            "threshold": 0.99359
-          },
+          "feature": "comp_max_sim_share",
+          "left": -0.708379,
+          "missing_left": true,
+          "right": -0.282632,
+          "threshold": 0.75
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_mean_gap_min",
+          "left": 0.984086,
           "missing_left": true,
           "right": {
-            "feature": "comp_vel_1h",
-            "left": 0.606455,
+            "feature": "comp_has_identity_soft",
+            "left": -0.382893,
             "missing_left": true,
-            "right": -0.028016,
-            "threshold": 3.5
+            "right": 0.639042,
+            "threshold": 0.5
           },
+          "threshold": 7.961538
+        },
+        "threshold": 0.994505
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "device_span_days",
+        "left": 0.801829,
+        "missing_left": true,
+        "right": {
+          "feature": "comp_max_sim_share",
+          "left": 0.597595,
+          "missing_left": true,
+          "right": -0.631269,
+          "threshold": 0.074176
+        },
+        "threshold": 39.058333
+      },
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_hard_app_ratio",
+      "left": {
+        "feature": "comp_median_gap_min",
+        "left": {
+          "feature": "comp_span_log",
+          "left": -0.154953,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_max_payout_share",
+            "left": -0.0535,
+            "missing_left": true,
+            "right": -0.843328,
+            "threshold": 0.118056
+          },
+          "threshold": 0.032543
+        },
+        "missing_left": true,
+        "right": 0.539351,
+        "threshold": 23.5
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "device_peak_24h_ratio",
+        "left": {
+          "feature": "device_unique_pin3",
+          "left": -0.724399,
+          "missing_left": true,
+          "right": 0.67269,
           "threshold": 1.5
         },
         "missing_left": true,
-        "right": 0.853289,
-        "threshold": 1.5
+        "right": 0.838823,
+        "threshold": 0.75
       },
-      "missing_left": true,
-      "right": {
-        "feature": "device_span_days",
-        "left": -0.014642,
-        "missing_left": true,
-        "right": -0.928582,
-        "threshold": 11.242488
-      },
-      "threshold": 4391.391667
+      "threshold": 0.153846
     },
     {
-      "feature": "comp_median_gap_min",
+      "feature": "comp_pin_ifsc_pairs",
       "left": {
-        "feature": "comp_hard_app_ratio",
+        "feature": "soft_clustering_coeff",
         "left": {
-          "feature": "comp_mean_gap_min",
+          "feature": "comp_span_hours",
           "left": {
-            "feature": "ifsc_vel_15m",
-            "left": -0.615927,
+            "feature": "comp_max_payout_share",
+            "left": 0.376681,
             "missing_left": true,
-            "right": 0.176137,
-            "threshold": 0.5
+            "right": -0.250067,
+            "threshold": 0.516667
           },
           "missing_left": true,
-          "right": 0.581564,
-          "threshold": 24.133333
+          "right": -0.647621,
+          "threshold": 0.48625
         },
         "missing_left": true,
-        "right": 0.784829,
-        "threshold": 0.153846
+        "right": {
+          "feature": "comp_max_payout_share",
+          "left": 0.639416,
+          "missing_left": true,
+          "right": -0.215717,
+          "threshold": 0.225
+        },
+        "threshold": 0.99359
       },
       "missing_left": true,
       "right": {
-        "feature": "device_span_days",
-        "left": -0.013676,
+        "feature": "comp_span_hours",
+        "left": 0.753307,
         "missing_left": true,
-        "right": -0.902281,
-        "threshold": 11.242488
+        "right": {
+          "feature": "device_unique_pin3",
+          "left": -0.531086,
+          "missing_left": true,
+          "right": 0.549364,
+          "threshold": 1.5
+        },
+        "threshold": 998.458333
       },
-      "threshold": 4391.391667
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_hard_app_ratio",
+      "left": {
+        "feature": "soft_weight_mean",
+        "left": {
+          "feature": "comp_max_sim_share",
+          "left": -0.702192,
+          "missing_left": true,
+          "right": -0.162794,
+          "threshold": 0.291667
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_max_sim_share",
+          "left": 0.685679,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_mean_gap_min",
+            "left": 0.347258,
+            "missing_left": true,
+            "right": -0.238939,
+            "threshold": 13.694444
+          },
+          "threshold": 0.148352
+        },
+        "threshold": 0.749455
+      },
+      "missing_left": true,
+      "right": {
+        "feature": "device_peak_24h_ratio",
+        "left": {
+          "feature": "device_unique_pins",
+          "left": -0.674288,
+          "missing_left": true,
+          "right": 0.625793,
+          "threshold": 1.5
+        },
+        "missing_left": true,
+        "right": 0.786316,
+        "threshold": 0.75
+      },
+      "threshold": 0.153846
+    },
+    {
+      "feature": "comp_unique_pins",
+      "left": {
+        "feature": "comp_soft_density",
+        "left": {
+          "feature": "comp_channel_count",
+          "left": {
+            "feature": "comp_pin_ifsc_pairs",
+            "left": -0.228209,
+            "missing_left": true,
+            "right": 0.361639,
+            "threshold": 1.5
+          },
+          "missing_left": true,
+          "right": -0.696349,
+          "threshold": 1.5
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_median_gap_min",
+          "left": 0.877685,
+          "missing_left": true,
+          "right": {
+            "feature": "comp_median_gap_min",
+            "left": -0.436559,
+            "missing_left": true,
+            "right": 0.540138,
+            "threshold": 23.5
+          },
+          "threshold": 7.5
+        },
+        "threshold": 0.994505
+      },
+      "missing_left": true,
+      "right": 0.74449,
+      "threshold": 1.5
+    },
+    {
+      "feature": "comp_unique_pins",
+      "left": {
+        "feature": "comp_burst_gap_ratio_1h",
+        "left": {
+          "feature": "comp_max_sim_share",
+          "left": -0.668737,
+          "missing_left": true,
+          "right": -0.178419,
+          "threshold": 0.75
+        },
+        "missing_left": true,
+        "right": {
+          "feature": "comp_has_identity_soft",
+          "left": {
+            "feature": "comp_mean_gap_min",
+            "left": 0.594531,
+            "missing_left": true,
+            "right": -0.148452,
+            "threshold": 5.231667
+          },
+          "missing_left": true,
+          "right": 0.637205,
+          "threshold": 0.5
+        },
+        "threshold": 0.055556
+      },
+      "missing_left": true,
+      "right": 0.719085,
+      "threshold": 1.5
     }
   ]
 }

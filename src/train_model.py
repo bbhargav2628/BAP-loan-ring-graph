@@ -65,7 +65,7 @@ TRAIN_LAST_NAMES = [
     "Siddiqui", "Qureshi", "Shaikh", "Rathore", "Solanki", "Parmar", "Mandal", "Saha",
 ]
 
-# Excluded from tree splits so models cannot memorize dataset size N, raw INR tiers, or clock-hour quirks.
+# Excluded from tree splits so models cannot memorize dataset size N, city PIN density, raw INR tiers, or clock-hour quirks.
 SCALE_SENSITIVE_FEATURES = {
     "pin_idf",
     "ifsc_idf",
@@ -75,8 +75,16 @@ SCALE_SENSITIVE_FEATURES = {
     "amount_is_round_5k",
     "odd_hour_utc",
     "comp_odd_hour_ratio",
+    "pin_vel_15m",
+    "pin_vel_1h",
+    "pin_vel_6h",
     "pin_vel_24h",
+    "ifsc_vel_15m",
+    "ifsc_vel_1h",
+    "ifsc_vel_6h",
     "ifsc_vel_24h",
+    "pin_gap_burst",
+    "ifsc_gap_burst",
 }
 
 ALL_TRAIN_FAMILIES = (
@@ -404,6 +412,16 @@ def generate_synthetic_world(
         t0 = start_dt + dt.timedelta(days=rng.randint(1, window_days - 2), hours=rng.randint(10, 17))
         records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=t0, pin_code=pin, ifsc=ifsc, amount=amt))
         records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=t0 + dt.timedelta(minutes=rng.randint(15, 90)), pin_code=pin, ifsc=ifsc, amount=amt))
+    # Dense-city random coincidences (size 3-4, same PIN+IFSC+amount within 60-110m, zero shared IDs)
+    for _ in range(rng.randint(3, 6)):
+        pin, bank = _pick_region(rng)
+        ifsc = _make_ifsc(rng, bank)
+        amt = _sample_amount(rng, amt_regime)
+        c_sz = rng.randint(3, 4)
+        t0 = start_dt + dt.timedelta(days=rng.randint(1, window_days - 2), hours=rng.randint(9, 19))
+        for k in range(c_sz):
+            ts = _clamp_ts(t0 + dt.timedelta(minutes=k * rng.randint(10, 30)), start_dt, window_days)
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, ifsc=ifsc, amount=amt, label=0, family="benign_branch_coincidence"))
     for _ in range(max(0, total_rows - len(records))):
         r = _make_row(rng, start_dt, window_days, amt_regime)
         if rng.random() < 0.015:

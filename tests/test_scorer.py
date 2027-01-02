@@ -195,6 +195,40 @@ class TestScorer(unittest.TestCase):
         _, summaries = clustering.extract_rings(apps, pruned, scores)
         self.assertEqual(summaries, [])
 
+    def test_strong_unsupervised_anomaly_not_crushed_by_conservative_model(self):
+        # Simulate a conservative model outputting p_sup ~ 0.01 on an unseen scattered-PIN farm (s_unsup >= 0.70).
+        apps = [
+            fx._make_app(
+                k, f"SF_{k:02d}",
+                device_id="d_unseen_farm",
+                pin_code=f"{100001 + k * 50000:06d}"[:6],
+                dob_days=fx._BASE_DOB + k * 240,
+                ts_min=fx._BASE_MIN + k * 3 * 1440,
+            )
+            for k in range(14)
+        ]
+        pruned = clustering.prune_identity_graph(apps, {})
+        gf = graph_features.extract_graph_features(apps, pruned)
+        s_unsup = scorer.compute_unsupervised_score(gf[0], len(apps))
+        self.assertGreaterEqual(s_unsup, 0.70)
+
+        import json, os, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            conservative = {
+                "model_type": "gbdt_json",
+                "base_score": -5.0,
+                "learning_rate": 0.1,
+                "platt": {"a": 1.0, "b": 0.0},
+                "beta": 0.35,
+                "trees": [],
+            }
+            with open(os.path.join(td, scorer.GRAPH_ONLY_MODEL), "w", encoding="utf-8") as f:
+                json.dump(conservative, f)
+            scores = scorer.predict_fraud_scores([a.application_id for a in apps], gf, None, model_dir=td)
+        self.assertGreaterEqual(min(scores), 0.55)
+        _, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(len(summaries), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

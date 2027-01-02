@@ -333,7 +333,15 @@ def predict_fraud_scores(
             p_sup = eval_gbdt_model(model, fused[i])
             if not math.isfinite(p_sup):
                 p_sup = 0.0
-            base = 1.0 - (1.0 - p_sup) * (1.0 - eff_beta * s_unsup)
+            # Strong domain-anchored unsupervised anomalies (s_unsup >= 0.50: payout funnels,
+            # scattered-PIN farms, dense SIM rotation) must not be crushed below ring gates
+            # when an unseen attack motif wasn't in the GBDT training set.
+            if s_unsup > 0.50:
+                boost = min(1.0, (s_unsup - 0.50) / 0.30)
+                eff_b = min(0.85, eff_beta + (0.85 - eff_beta) * boost)
+            else:
+                eff_b = eff_beta
+            base = 1.0 - (1.0 - p_sup) * (1.0 - eff_b * s_unsup)
         else:
             base = s_unsup
 
