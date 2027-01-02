@@ -1,6 +1,6 @@
 # PS-02 · One Person, Many Phones
 
-Team ID: TB-___
+Team ID: Yet to be assigned
 
 ## How to run
 
