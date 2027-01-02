@@ -88,6 +88,31 @@ HTML_PAGE = r"""<!DOCTYPE html>
     display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
     background: rgba(251, 113, 133, 0.16); color: var(--danger); border: 1px solid rgba(251, 113, 133, 0.4);
   }
+  .badge-hold { background: rgba(251, 191, 36, 0.16); color: var(--warn); border-color: rgba(251, 191, 36, 0.45); }
+  .badge-esc { background: rgba(251, 113, 133, 0.22); color: #fda4af; border-color: var(--danger); }
+  .verdict {
+    background: #17253d; border: 1px solid var(--accent); border-radius: 10px; padding: 14px 16px;
+  }
+  .verdict-title { font-size: 17px; font-weight: 700; margin-top: 6px; line-height: 1.35; }
+  .counter-sig {
+    margin-top: 8px; padding: 7px 10px; border-radius: 6px; font-size: 12px; color: #fde68a;
+    background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.25);
+  }
+  .sort-bar { display: flex; gap: 6px; margin-bottom: 10px; }
+  .sort-btn {
+    flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--card); color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .sort-btn.active { border-color: var(--accent); color: var(--text); background: #132238; }
+  details.rules {
+    margin-top: 12px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); font-size: 11px; color: var(--muted); line-height: 1.45;
+  }
+  details.rules summary { cursor: pointer; color: var(--text); font-weight: 600; font-size: 11px; }
+  .collapse-note {
+    margin-top: 8px; padding: 7px 10px; border-radius: 6px; font-size: 11.5px; color: #fde68a;
+    background: rgba(251, 191, 36, 0.08); border: 1px dashed rgba(251, 191, 36, 0.35);
+  }
   .split { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; }
   .box {
     background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
@@ -113,14 +138,29 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </header>
 <div class="layout">
   <aside>
-    <input id="search" placeholder="Filter ring ID or pattern...">
+    <input id="search" placeholder="Filter ring ID, pattern, or note...">
+    <div class="sort-bar">
+      <button type="button" class="sort-btn active" id="sortRisk">Sort: Risk</button>
+      <button type="button" class="sort-btn" id="sortAmt">Sort: ₹ Exposure</button>
+    </div>
     <div id="ringList"></div>
+    <details class="rules">
+      <summary>How links are matched (rules)</summary>
+      <ul style="margin:6px 0 0; padding-left:16px;">
+        <li><b>Exact match:</b> same bank account (highest risk), phone, or SIM ID.</li>
+        <li><b>Similar person:</b> phonetic name match + birth date within 45 days in the same PIN area.</li>
+        <li><b>Timing group:</b> same area, bank branch &amp; similar amount within 2 hours.</li>
+        <li><b>Cafe/kiosk filter:</b> ignores busy local phones (12+ spread over 14+ days, varied payouts/names). Bank accounts are never ignored.</li>
+        <li><b>Human review:</b> labels are suggestions, not automatic blocks.</li>
+      </ul>
+    </details>
   </aside>
   <main id="detail"><div class="empty">Select a ring to inspect evidence.</div></main>
 </div>
 
 <script>
 const DATA = __PAYLOAD__;
+let sortMode = "risk";
 let activeId = DATA.rings.length ? DATA.rings[0].ring_id : null;
 
 const COLOR = { app: "#38bdf8", device: "#fbbf24", sim: "#a78bfa", payout: "#fb7185" };
@@ -146,22 +186,35 @@ function renderList() {
   const q = (document.getElementById("search").value || "").toLowerCase();
   const list = document.getElementById("ringList");
   const filtered = DATA.rings.filter(r =>
-    r.ring_id.toLowerCase().includes(q) || r.pattern.toLowerCase().includes(q)
+    r.ring_id.toLowerCase().includes(q) ||
+    r.pattern.toLowerCase().includes(q) ||
+    (r.headline || "").toLowerCase().includes(q)
+  ).slice();
+  filtered.sort((a, b) =>
+    sortMode === "amount"
+      ? (b.total_amount_inr - a.total_amount_inr) || (b.median_score - a.median_score)
+      : (b.median_score - a.median_score) || (b.total_amount_inr - a.total_amount_inr)
   );
   if (!filtered.length) {
     list.innerHTML = `<div class="empty">No matching rings.</div>`;
     return;
   }
-  list.innerHTML = filtered.map(r => `
+  list.innerHTML = filtered.map(r => {
+    const rec = r.recommendation || "Hold for review";
+    const recCls = rec === "Escalate" ? "badge badge-esc" : "badge badge-hold";
+    return `
     <div class="ring-item ${r.ring_id === activeId ? 'active' : ''}" data-ring-id="${escHtml(r.ring_id)}">
       <div class="row">
         <span class="id">${escHtml(r.ring_id)}</span>
         <span class="amt">${fmtINR(r.total_amount_inr)}</span>
       </div>
       <div class="meta">${Number(r.size)} apps &middot; ${escHtml(r.pattern)}</div>
-      <div class="meta">Median score: ${Number(r.median_score).toFixed(3)} &middot; Peak 24h: ${Number(r.peak_24h_count)}</div>
-    </div>
-  `).join("");
+      <div class="meta" style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;">
+        <span>Risk ${Number(r.median_score).toFixed(2)}</span>
+        <span class="${recCls}" style="font-size:10px;padding:2px 6px;">${escHtml(rec)}</span>
+      </div>
+    </div>`;
+  }).join("");
 }
 
 function selectRing(rid) {
@@ -169,44 +222,55 @@ function selectRing(rid) {
   renderList();
   const r = DATA.rings.find(x => x.ring_id === rid);
   if (!r) return;
+  const rec = r.recommendation || "Hold for review";
+  const recCls = rec === "Escalate" ? "badge badge-esc" : "badge badge-hold";
+  const headline = r.headline || `${Number(r.size)} linked applications totaling ${fmtINR(r.total_amount_inr)}`;
+  const counterSig = r.counter_signal || "Review borrower KYC before final decision.";
+  const burstCount = r.edges.filter(e => e.kind === "soft" && (e.label || "").includes("burst")).length;
+  const collapseBursts = burstCount > 6;
   document.getElementById("detail").innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <div>
-        <h2 style="margin:0;font-size:22px;">${escHtml(r.ring_id)} &nbsp;<span class="badge">${escHtml(r.pattern)}</span></h2>
-        <div style="color:var(--muted);font-size:12px;margin-top:4px;">${escHtml(r.time_start_iso)} &rarr; ${escHtml(r.time_end_iso)}</div>
+    <div class="verdict">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div>
+          <span class="id" style="font-weight:700;font-size:14px;color:var(--accent);">${escHtml(r.ring_id)}</span>
+          &nbsp;<span class="badge">${escHtml(r.pattern)}</span>
+        </div>
+        <span class="${recCls}" title="Analyst suggestion only — not an automatic block">${escHtml(rec)} &middot; Analyst Suggestion</span>
       </div>
+      <div class="verdict-title">${escHtml(headline)}</div>
+      <div class="counter-sig"><b>Counter-signal (could be honest?):</b> ${escHtml(counterSig)}</div>
     </div>
     <div class="kpi-grid">
-      <div class="kpi"><div class="lbl">Ring Size</div><div class="val">${Number(r.size)}</div></div>
+      <div class="kpi"><div class="lbl">Applications</div><div class="val">${Number(r.size)}</div></div>
       <div class="kpi"><div class="lbl">₹ at Risk</div><div class="val" style="color:var(--danger)">${fmtINR(r.total_amount_inr)}</div></div>
-      <div class="kpi"><div class="lbl">Median Score</div><div class="val" style="color:var(--warn)">${Number(r.median_score).toFixed(3)}</div></div>
-      <div class="kpi"><div class="lbl">Span (Hours)</div><div class="val">${Number(r.span_hours)}h</div></div>
+      <div class="kpi"><div class="lbl">Risk Score</div><div class="val" style="color:var(--warn)">${Number(r.median_score).toFixed(3)}</div></div>
+      <div class="kpi"><div class="lbl">Time Span</div><div class="val">${Number(r.span_hours)}h</div></div>
       <div class="kpi"><div class="lbl">Peak in 24h</div><div class="val" style="color:var(--ok)">${Number(r.peak_24h_count)}</div></div>
     </div>
     <div class="split">
       <div class="box">
-        <h2><span>Bipartite Entity Graph</span><span style="color:var(--muted);font-weight:400;font-size:11px;">${r.nodes.length} nodes &middot; ${r.edges.length} links</span></h2>
+        <h2><span>Shared Connections</span><span style="color:var(--muted);font-weight:400;font-size:11px;">${r.nodes.length} items &middot; ${collapseBursts ? `${r.edges.length - burstCount} drawn (${burstCount} timing grouped)` : `${r.edges.length} links`}</span></h2>
         <div class="svg-wrap"><svg id="graph" viewBox="0 0 640 340"></svg></div>
+        ${collapseBursts ? `<div class="collapse-note">Grouped <b>${burstCount}</b> matching timing/area connections (same PIN, bank branch &amp; similar amount) for readability.</div>` : ""}
         <div class="legend">
           <span><i class="dot" style="background:${COLOR.app}"></i>Application</span>
-          <span><i class="dot" style="background:${COLOR.device}"></i>Shared Device</span>
-          <span><i class="dot" style="background:${COLOR.sim}"></i>Shared SIM</span>
-          <span><i class="dot" style="background:${COLOR.payout}"></i>Shared Payout</span>
-          <span>&mdash; Solid: Hard Link</span>
-          <span>- - Dashed: Soft Link</span>
+          <span><i class="dot" style="background:${COLOR.payout}"></i>Shared Bank Account</span>
+          <span><i class="dot" style="background:${COLOR.device}"></i>Shared Phone</span>
+          <span><i class="dot" style="background:${COLOR.sim}"></i>Shared SIM ID</span>
+          <span>&mdash; Highlighted: Main Link</span>
         </div>
       </div>
       <div class="box">
         <h2>Why Was This Ring Flagged?</h2>
         <ul class="reasons">${r.top_reasons.map(t => `<li>${escHtml(t)}</li>`).join("")}</ul>
-        <h2 style="margin-top:16px;">Submission Burst Timeline</h2>
+        <h2 style="margin-top:16px;">Submission Timeline</h2>
         <svg id="timeline" viewBox="0 0 420 140"></svg>
       </div>
     </div>
     <div class="box">
       <h2>Ring Applications (${Number(r.size)})</h2>
       <table>
-        <thead><tr><th>App ID</th><th>Timestamp (UTC)</th><th>Amount</th><th>Score</th><th>PIN</th><th>IFSC</th><th>Channel</th></tr></thead>
+        <thead><tr><th>App ID</th><th>Timestamp (UTC)</th><th>Amount</th><th>Risk</th><th>PIN</th><th>IFSC</th><th>Channel</th></tr></thead>
         <tbody>
           ${r.timeline.map(t => `
             <tr>
@@ -223,15 +287,16 @@ function selectRing(rid) {
       </table>
     </div>
   `;
-  drawGraph(r);
+  drawGraph(r, collapseBursts);
   drawTimeline(r);
 }
 
-function drawGraph(r) {
+function drawGraph(r, collapseBursts) {
   const svg = document.getElementById("graph");
   const apps = r.nodes.filter(n => n.type === "app");
   const ents = r.nodes.filter(n => n.type !== "app");
-  const W = Math.max(640, apps.length * 46, ents.length * 100);
+  const primaryId = r.primary_entity_id || "";
+  const W = Math.max(640, apps.length * 46, ents.length * 110);
   const H = 340;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.style.width = `${W}px`;
@@ -248,19 +313,32 @@ function drawGraph(r) {
   });
 
   let html = "";
-  r.edges.forEach(e => {
+  const visibleEdges = collapseBursts
+    ? r.edges.filter(e => !(e.kind === "soft" && (e.label || "").includes("burst")))
+    : r.edges;
+  visibleEdges.forEach(e => {
     const a = pos[e.source], b = pos[e.target];
     if (!a || !b) return;
-    const stroke = e.kind === "hard" ? "#64748b" : "#fbbf24";
+    const isPrimary = primaryId && (e.target === primaryId || e.source === primaryId);
+    const hasPrimary = Boolean(primaryId);
+    const stroke = isPrimary ? "#fb7185" : (e.kind === "hard" ? "#64748b" : "#fbbf24");
+    const op = (!hasPrimary || isPrimary) ? (e.kind === "hard" ? "0.95" : "0.75") : "0.22";
+    const sw = isPrimary ? 2.6 : (e.kind === "hard" ? 1.5 : 1.3);
     const dash = e.kind === "soft" ? 'stroke-dasharray="5,4"' : "";
-    html += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-width="${e.kind === 'hard' ? 1.8 : 1.5}" ${dash}><title>${escHtml(e.label)} (w=${Number(e.weight)})</title></line>`;
+    html += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-opacity="${op}" stroke-width="${sw}" ${dash}><title>${escHtml(e.label)} (w=${Number(e.weight)})</title></line>`;
   });
   r.nodes.forEach(n => {
     const p = pos[n.id];
-    const rad = n.type === "app" ? 11 : 14;
-    html += `<circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${COLOR[n.type] || '#94a3b8'}" stroke="#0f172a" stroke-width="2"><title>${escHtml(n.label)}${n.score !== undefined ? ' | score=' + Number(n.score).toFixed(3) : ''}</title></circle>`;
-    const dy = n.type === "app" ? -16 : 26;
-    html += `<text x="${p.x}" y="${p.y + dy}" fill="#cbd5e1" font-size="9.5" text-anchor="middle">${escHtml(n.label)}</text>`;
+    const isPrimary = primaryId && n.id === primaryId;
+    const isDimEnt = primaryId && n.type !== "app" && !isPrimary;
+    const rad = isPrimary ? 19 : (n.type === "app" ? 11 : 13);
+    const op = isDimEnt ? "0.45" : "1";
+    const stroke = isPrimary ? "#fff" : "#0f172a";
+    const sw = isPrimary ? 3 : 2;
+    html += `<circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${COLOR[n.type] || '#94a3b8'}" fill-opacity="${op}" stroke="${stroke}" stroke-width="${sw}"><title>${escHtml(n.label)}${n.score !== undefined ? ' | risk=' + Number(n.score).toFixed(3) : ''}</title></circle>`;
+    const dy = n.type === "app" ? -16 : (isPrimary ? 32 : 26);
+    const fw = isPrimary ? 'font-weight="700"' : "";
+    html += `<text x="${p.x}" y="${p.y + dy}" fill="${isDimEnt ? '#64748b' : '#e2e8f0'}" ${fw} font-size="${isPrimary ? '10.5' : '9.5'}" text-anchor="middle">${escHtml(n.label)}</text>`;
   });
   svg.innerHTML = html;
 }
@@ -290,6 +368,18 @@ document.getElementById("ringList").addEventListener("click", (ev) => {
   if (item && item.dataset.ringId) selectRing(item.dataset.ringId);
 });
 document.getElementById("search").addEventListener("input", renderList);
+document.getElementById("sortRisk").addEventListener("click", () => {
+  sortMode = "risk";
+  document.getElementById("sortRisk").classList.add("active");
+  document.getElementById("sortAmt").classList.remove("active");
+  renderList();
+});
+document.getElementById("sortAmt").addEventListener("click", () => {
+  sortMode = "amount";
+  document.getElementById("sortAmt").classList.add("active");
+  document.getElementById("sortRisk").classList.remove("active");
+  renderList();
+});
 
 renderList();
 if (activeId) selectRing(activeId);

@@ -245,6 +245,22 @@ class TestAuditHardening(unittest.TestCase):
             self.assertEqual(rows[0]["dob"], dt.date(1992, 5, 15))
             self.assertEqual(rows[1]["dob"], dt.date(1992, 5, 15))
 
+    def test_ring_view_plain_english_headline_counter_signal_and_collapse(self):
+        apps = [
+            fx._make_app(k, f"RV_{k:02d}", payout_account_hash="p_main", pin_code="560001", name_clean=f"person{k} test")
+            for k in range(5)
+        ]
+        d = explainer._build_ring_dossier("R001", list(range(5)), apps, clustering.prune_identity_graph(apps, {}), [0.92] * 5)
+        self.assertEqual(d["recommendation"], "Escalate")
+        self.assertEqual(d["primary_entity_id"], "payout:p_main")
+        self.assertIn("shared bank account", d["headline"])
+        self.assertTrue(bool(d["counter_signal"]))
+        ui_app = _load_ui_app()
+        html = ui_app.HTML_PAGE
+        self.assertNotIn("Bipartite Entity Graph", html)
+        self.assertIn("How links are matched", html)
+        self.assertIn("collapseBursts", html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -149,37 +149,94 @@ def _build_ring_dossier(
     else:
         pattern = "Coordinated Collusion Ring"
 
+    _TAG_PLAIN = {
+        "name_dob_pin": "similar name & DOB",
+        "burst": "close timing & amount",
+    }
+
     reasons: list[str] = []
     if shared_pays:
         top_p, top_c = min(shared_pays.items(), key=lambda kv: (-kv[1], kv[0]))
         reasons.append(
-            f"{top_c}/{size} applications funnel payouts to shared account {_short_id(top_p)} "
-            f"across {len(dev_counts)} device(s) and {len(pin_counts)} PIN code(s)."
+            f"{top_c}/{size} applications send money to the same bank account ({_short_id(top_p)}) "
+            f"across {len(dev_counts)} phone(s) and {len(pin_counts)} area PIN code(s)."
         )
     if shared_devs:
         top_d, top_c = min(shared_devs.items(), key=lambda kv: (-kv[1], kv[0]))
         reasons.append(
-            f"{top_c}/{size} applications reuse device {_short_id(top_d)} "
-            f"with {len(sim_counts)} unique SIM hash(es)."
+            f"{top_c}/{size} applications reuse the same phone ({_short_id(top_d)}) "
+            f"with {len(sim_counts)} different SIM ID(s)."
         )
     if shared_sims:
         top_s, top_c = min(shared_sims.items(), key=lambda kv: (-kv[1], kv[0]))
-        reasons.append(f"{top_c}/{size} applications share SIM hash {_short_id(top_s)}.")
+        reasons.append(f"{top_c}/{size} applications share SIM ID {_short_id(top_s)}.")
     if soft_links:
         tag_cnt = Counter(t for e in soft_links for t in getattr(e, "soft_types", ()))
         top_tags = sorted(tag_cnt.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-        tag_str = ", ".join(f"{k} ({v})" for k, v in top_tags)
-        reasons.append(f"{len(soft_links)} corroborated soft link(s) inside ring: {tag_str}.")
+        tag_str = ", ".join(f"{_TAG_PLAIN.get(k, k)} ({v})" for k, v in top_tags)
+        reasons.append(f"{len(soft_links)} matching timing/identity connection(s): {tag_str}.")
     if ts_vals:
         reasons.append(
-            f"Total exposure ₹{total_amt:,.0f} across {_fmt_duration(span_hours)} "
-            f"(peak {peak_24h} apps inside 24h)."
+            f"Total loan amount ₹{total_amt:,.0f} over {_fmt_duration(span_hours)} "
+            f"(up to {peak_24h} applications in 24 hours)."
         )
     if len(amounts) >= 2 and len(set(amounts)) == 1:
-        reasons.append(f"All applications request the exact same amount: ₹{amounts[0]:,.0f}.")
+        reasons.append(f"All applications ask for the exact same amount: ₹{amounts[0]:,.0f}.")
     if len(ifsc_counts) == 1 and len(pin_counts) > 1:
         only_ifsc = next(iter(ifsc_counts))
-        reasons.append(f"All apps target one bank branch ({only_ifsc}) from {len(pin_counts)} different PIN codes.")
+        reasons.append(f"All applications target one bank branch ({only_ifsc}) from {len(pin_counts)} different areas.")
+
+    # Pick strongest shared entity to spotlight in the graph (payout > device > sim).
+    primary_entity_id = ""
+    if shared_pays:
+        top_p_id, _ = min(shared_pays.items(), key=lambda kv: (-kv[1], kv[0]))
+        primary_entity_id = f"payout:{top_p_id}"
+    elif shared_devs:
+        top_d_id, _ = min(shared_devs.items(), key=lambda kv: (-kv[1], kv[0]))
+        primary_entity_id = f"device:{top_d_id}"
+    elif shared_sims:
+        top_s_id, _ = min(shared_sims.items(), key=lambda kv: (-kv[1], kv[0]))
+        primary_entity_id = f"sim:{top_s_id}"
+
+    # Analyst suggestion (never an automatic block) + plain-English headline.
+    recommendation = "Escalate" if (shared_pays or med_score >= 0.85) else "Hold for review"
+    unique_names = len({apps[i].name_clean for i in members if apps[i].name_clean})
+    if shared_pays:
+        headline = (
+            f"{size} applications, {unique_names} different names, "
+            f"{len(shared_pays)} shared bank account(s) — {recommendation.lower()}"
+        )
+    elif shared_devs and len(sim_counts) >= max(3, len(shared_devs) + 2):
+        headline = (
+            f"{size} applications from {len(shared_devs)} phone(s) rotating "
+            f"{len(sim_counts)} SIM IDs in {_fmt_duration(span_hours)} — {recommendation.lower()}"
+        )
+    elif len(amounts) >= 2 and len(set(amounts)) == 1 and len(pin_counts) == 1:
+        headline = (
+            f"{size} applications, same area, same ₹{amounts[0]:,.0f}, "
+            f"within {_fmt_duration(span_hours)} — {recommendation.lower()}"
+        )
+    elif soft_links and "name_dob_pin" in soft_tags:
+        headline = (
+            f"{size} applications, similar names & birth dates in the same area "
+            f"within {_fmt_duration(span_hours)} — {recommendation.lower()}"
+        )
+    else:
+        headline = f"{size} linked applications totaling ₹{total_amt:,.0f} over {_fmt_duration(span_hours)} — {recommendation.lower()}"
+
+    # One honest counter-signal so analysts weigh legitimate explanations.
+    if not (shared_pays or shared_devs or shared_sims):
+        counter_signal = "No shared bank account, phone, or SIM ID — linked by timing, area, or similar details only."
+    elif not shared_pays and unique_names >= max(3, int(size * 0.85)) and span_hours >= 24.0 * 7:
+        counter_signal = "Names all differ and span is over a week — check if this is a shared cyber café, shop, or office."
+    elif not shared_pays and len(pin_counts) == 1 and span_hours >= 24.0 * 14:
+        counter_signal = "Same local area spread across weeks with separate bank accounts — verify household/local sharing."
+    elif span_hours >= 24.0 * 14:
+        counter_signal = f"Spread over {_fmt_duration(span_hours)} — slower than a typical same-day attack burst."
+    elif len(set(amounts)) > 1:
+        counter_signal = "Requested loan amounts vary across applications."
+    else:
+        counter_signal = "Review borrower KYC documents before final decision."
 
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
@@ -203,6 +260,7 @@ def _build_ring_dossier(
             }
         )
 
+    _ETYPE_LABEL = {"device": "PHONE", "sim": "SIM ID", "payout": "BANK ACCT"}
     for etype, counter_map, attr in (
         ("device", shared_devs, "device_id"),
         ("sim", shared_sims, "sim_hash"),
@@ -212,7 +270,7 @@ def _build_ring_dossier(
             eid = f"{etype}:{val}"
             if eid not in seen_entities:
                 seen_entities.add(eid)
-                nodes.append({"id": eid, "label": f"{etype.upper()}: {_short_id(val)}", "type": etype})
+                nodes.append({"id": eid, "label": f"{_ETYPE_LABEL[etype]}: {_short_id(val)}", "type": etype})
             for i in members:
                 if getattr(apps[i], attr, None) == val:
                     edges.append(
@@ -253,6 +311,10 @@ def _build_ring_dossier(
     return {
         "ring_id": ring_id,
         "pattern": pattern,
+        "headline": headline,
+        "recommendation": recommendation,
+        "counter_signal": counter_signal,
+        "primary_entity_id": primary_entity_id,
         "size": size,
         "total_amount_inr": round(total_amt, 2),
         "avg_amount_inr": round(avg_amt, 2),
@@ -290,7 +352,7 @@ def explain_rings(
         _build_ring_dossier(rid, groups[rid], apps, pruned, scores)
         for rid in sorted(groups)
     ]
-    dossiers.sort(key=lambda d: (-d["total_amount_inr"], -d["median_score"], d["ring_id"]))
+    dossiers.sort(key=lambda d: (-d["median_score"], -d["total_amount_inr"], d["ring_id"]))
     return dossiers
 
 
