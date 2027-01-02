@@ -1,6 +1,6 @@
 # Synthetic Data, Entity-Resolution & Evaluation Assumptions
 
-> **Compliance & Privacy Notice:** Zero real borrower records, personal PII, or proprietary lender datasets are used anywhere in this repository. All identifiers (`device_id`, `sim_hash`, `payout_account_hash`) are deterministic salted SHA-256 hex stubs generated synthetically. Items marked **[VERIFY]** should be checked against the latest official primary source before citing an exact circular number, effective date, or external statistic in slides or reports.
+> **Compliance & Privacy Notice:** Zero real borrower records, personal PII, or proprietary lender datasets are used anywhere in this repository. All identifiers (`device_id`, `sim_hash`, `payout_account_hash`) are deterministic salted SHA-256 hex stubs generated synthetically. Items marked **`UNKNOWN`** indicate external real-world rates where no reliable public benchmark was verified.
 
 ## 1. Field Scope & Regulatory Boundary
 
@@ -8,10 +8,10 @@ Inference (`run.py`) accepts strictly the 11 published application fields:
 `application_id`, `ts`, `name`, `dob`, `pin_code`, `device_id`, `sim_hash`, `payout_account_hash`, `ifsc`, `amount`, `channel`.
 Contacts, call logs, SMS content, installed-app lists, and media/files are never ingested or derived.
 
-- **Reserve Bank of India (RBI) Digital Lending framework** (*Guidelines on Digital Lending* and subsequent consolidated Directions **[VERIFY exact circular number, consolidation date, and clause text in force]**): Shapes our data-minimization boundary—explicit, purpose-limited application fields without accessing device contacts, call logs, or local media.
-- **Google Play Financial Services / Personal Loans policy** (**[VERIFY current policy page wording and effective date]**): Personal loan apps are restricted from sensitive device permissions (e.g., contacts, call logs, SMS, photos/videos). Our pipeline operates purely on application-time form fields and hashed technical identifiers.
-- **India Post Postal Index Number (PIN) format**: Validated with `^[1-9][0-9]{5}$` (6 digits; leading digit `1–9` covering the 8 geographic postal zones plus Army Postal Service zone `9`, rejecting `0`-prefixed placeholders). **[VERIFY wording if referencing India Post's official PIN handbook.]**
-- **RBI Indian Financial System Code (IFSC) format**: Validated with `^[A-Z]{4}0[A-Z0-9]{6}$` (4-letter bank code, reserved `0` in position 5, 6-character branch code). **[VERIFY exact format specification on the RBI IFSC directory documentation.]**
+- **Reserve Bank of India (Digital Lending) Directions, 2025** (`RBI/2025-26/36`, `DOR.STR.REC.19/21.07.001/2025-26`, dated 8 May 2025; https://www.rbi.org.in/Scripts/BS_ViewMasCirculardetails.aspx?id=12848): Shapes both our data-minimization boundary and fraud-graph premise—loan disbursals by Regulated Entities must go directly into the borrower's bank account (with narrow exceptions such as co-lending flows, specific end-use direct-to-end-beneficiary disbursals, or statutory mandates), making the payout account a structural choke point for fraud rings.
+- **Google Play Financial Services / Personal Loans policy** (Google Play Console Help Answer `9876821`, https://support.google.com/googleplay/android-developer/answer/9876821): Personal loan apps are prohibited from accessing sensitive device permissions/data including contacts and photos (as well as call logs/SMS). Our pipeline operates purely on application-time form fields and hashed technical identifiers.
+- **India Post Postal Index Number (PIN) format**: Validated with `^[1-9][0-9]{5}$` (6 digits; leading digit `1–9` covering the 8 geographic postal zones plus Army Postal Service zone `9`, rejecting `0`-prefixed placeholders).
+- **RBI Indian Financial System Code (IFSC) format**: Validated with `^[A-Z]{4}0[A-Z0-9]{6}$` (4-letter bank code, reserved `0` in position 5, 6-character branch code).
 - **Missing / sentinel masking**: Common placeholders (`""`, `"null"`, `"none"`, `"na"`, `"n/a"`, `"nan"`, `"nil"`, `"unknown"`, `"undef"`, `"undefined"`, `"-"`, `"--"`, `"0"`, `"0000"`) plus regex-invalid PIN/IFSC values and non-positive/non-finite amounts are nulled prior to linking so unrelated rows never merge on missing data.
 
 ## 2. Synthetic Generator Assumptions & Base-Rate Priors
@@ -28,22 +28,23 @@ The repository contains three distinct synthetic data paths (kept intentionally 
 
 | Dimension | Implemented Value | Rationale & Caveat |
 |---|---|---|
-| **Fraud ring share** | `~6%` in `testcases/` (`20` rings × `11–18` apps); `0%–10%` sweep in `train_model.py`; hardness gate allows `2%–10%` | Consistent with commonly discussed single-digit application-fraud priors in digital credit and high-abuse promotional bursts. **[VERIFY any specific industry base-rate percentage from RBI Annual Report or bureau/vendor reports before quoting an exact external figure.]** |
+| **Fraud ring share** | `~6%` in `testcases/` (`20` rings × `11–18` apps); `0%–10%` sweep in `train_model.py`; hardness gate allows `2%–10%` | **`UNKNOWN` (real-world base rate):** No reliable public Indian digital-loan application-fraud ring base rate was verified. The `6%` rate is a synthetic design choice inside the competition's `2%–10%` test rule, not a real-world rate. |
 | **Time window** | `89` offset days (`<= 90` calendar days); UTC/ISO normalization (`+05:30` IST and `Z` handled identically) | Matches the 90-day evaluation window. Naive timestamps are treated as UTC; mixed naive/offset inputs within one CSV can shift relative gaps. |
-| **Loan amounts** | Discrete tiers INR `1,000` to `50,000` in `generate_testcases.py`; `train_model.py` adds a `continuous` regime (`INR 1,500–48,500`) | Proxy for small-ticket Indian digital micro-loans. Raw amount features (`amount_log`, `amount_is_round_1k`, `amount_is_round_5k`) are excluded from GBDT splits. **[VERIFY typical Indian digital personal-loan ticket-size band if citing an external benchmark.]** |
-| **Channel mix** | `android` 82%, `ios` 11%, `web` 7% (`testcases/`); randomized around `76%–86%` Android in `train_corpus.py` | Directional proxy reflecting Android's dominant share in Indian mobile lending. **[VERIFY exact current India Android/iOS OS share before quoting a numeric external figure.]** |
+| **Loan amounts** | Discrete tiers INR `1,000` to `50,000` in `generate_testcases.py`; `train_model.py` adds a `continuous` regime (`INR 1,500–48,500`) | Covers the competition's `₹1,000–50,000` micro-loan range. For industry context, FACE (*Digital Personal Loans: Q1FY26-27*, Apr–Jun 2026, https://faceofindia.org/wp-content/uploads/2026/09/Digital-Personal-Loans_-Q1FY26-27.pdf) reports an average ticket size of `₹18,802`—scoped specifically to **digital NBFCs only** (not all banks/fintechs). Raw amount features (`amount_log`, `amount_is_round_1k`, `amount_is_round_5k`) are excluded from GBDT splits. |
+| **Channel mix** | `android` 82%, `ios` 11%, `web` 7% (`testcases/`); randomized around `76%–86%` Android in `train_corpus.py` | **`UNKNOWN` (verified India lending OS split):** Unsourced heuristic proxy reflecting mobile-first lending; not cited as an empirical industry statistic. |
 | **Time-of-day pattern** | `88%` of benign apps between `08:00–22:59` (`testcases/`); burst rings skewed to `01:00–05:59` | Behavioral modeling assumption. Clock-hour features (`odd_hour_utc`, `comp_odd_hour_ratio`) are excluded from GBDT splits so models cannot memorize timestamp offsets or timezone shifts. |
-| **Applicant DOB & age** | Ages `21–58`, days `1–28` (avoids invalid calendar dates); jitter shifts of `-45` to `+30` days in synthetic-ID attacks | Standard adult lending band; day `29–31` omitted purely for calendar simplicity. **[VERIFY lender-specific age policy if citing externally.]** |
+| **Applicant DOB & age** | Ages `21–58`, days `1–28` (avoids invalid calendar dates); jitter shifts of `-45` to `+30` days in synthetic-ID attacks | Standard adult lending band; day `29–31` omitted purely for calendar simplicity. |
 | **Regional PIN–IFSC hubs** | `7` metro/regional hubs in `generate_testcases.py`; `8` disjoint regional groups in `train_model.py` | Illustrative real Indian PIN prefixes mapped to plausible major bank codes; not population-weighted to India Post/RBI branch counts. |
 | **Benign hard negatives** | `18` household pairs (shared device, `10–35` days apart), `4` common-name clusters (`6` apps each, same PIN+IFSC across 90 days), opt-in shared kiosk (`24` apps via `--include-kiosk`) | Penalizes naive device-sharing and common-name over-merging. Known gap: physical single-PIN kiosks and size `6–11` small-shop hubs are under-represented (see Section 5). |
 
 ## 3. Literature-Inspired Graph & Attack Motifs
 
-No external datasets or code were copied; attack topologies are conceptually inspired by public financial-fraud simulation literature (**[VERIFY exact authors, publication venues, and years before adding formal bibliographic citations]**):
+No external datasets or code were copied; attack topologies are conceptually inspired by public financial-fraud simulation literature:
 
-- **PaySim** (Lopez-Rojas, Elmir & Axelsson — mobile-money synthetic transaction simulation): Motivates modeling aggregate velocity/amount-band bursts and multi-entity synthetic simulation with explicit assumptions rather than exposing real customer logs.
-- **AMLSim** (IBM Research synthetic anti-money-laundering graph simulator): Motivates canonical graph motifs—fan-in (**mule payout funnel**), fan-out (**burner SIM / device farm**), and coordinated temporal bursts—plus multi-hop bridge structure.
-- **Elliptic dataset** (Weber et al. — illicit-entity graph benchmark concepts): Motivates strict temporal awareness (causal past-only features at pre-disbursal time) and evaluating structural graph signals instead of raw entity memorization.
+- **PaySim** — Lopez-Rojas, E. A., Elmir, A., & Axelsson, S. (2016), *"PaySim: A Financial Mobile Money Simulator for Fraud Detection"*, 28th European Modeling and Simulation Symposium (EMSS 2016), Larnaca, Cyprus, pp. 249–255: Motivates modeling aggregate velocity/amount-band bursts and multi-entity synthetic simulation with explicit assumptions rather than exposing real customer logs.
+- **AMLSim** — IBM Research (`https://github.com/IBM/AMLSim`): Motivates canonical graph motifs—fan-in (**mule payout funnel**), fan-out (**burner SIM / device farm**), and coordinated temporal bursts—plus multi-hop bridge structure.
+- **AMLworld** — Altman, E., Blanuša, J., von Niederhäusern, L., Egressy, B., Anghel, A., & Atasu, K. (2023), *"Realistic Synthetic Financial Transactions for Anti-Money Laundering Models"*, NeurIPS 2023 Datasets and Benchmarks Track (`https://arxiv.org/abs/2306.16424`): Motivates multi-entity laundering cycles and benchmark design without private data.
+- **Elliptic** — Weber, M., Domeniconi, G., Chen, J., Weidele, D. K. I., Bellei, C., Robinson, T., & Leiserson, C. E. (2019), *"Anti-Money Laundering in Bitcoin: Experimenting with Graph Convolutional Networks for Financial Forensics"*, `https://arxiv.org/abs/1908.02591`: Motivates evaluating structural graph signals and checking strict temporal replay (`src/replay_eval.py`) instead of raw entity memorization.
 
 Attack families modeled in `testcases/`:
 1. `burner_sim_farm`: 2–3 devices rotating fresh SIM hashes rapidly with a bridge payout account.
@@ -67,9 +68,10 @@ Attack families modeled in `testcases/`:
 4. **Scale-dependent velocity & burst buckets:** Raw causal velocity counts (`pin_vel_*`, `ifsc_vel_*`, `pin_gap_burst`, `ifsc_gap_burst`) remain in the GBDT; much denser datasets (50k+ rows in few PINs or salary-day spikes) or sub-`₹500` micro-loans (where `round(amt / 1000)` collapses to `0`) can elevate false positives.
 5. **Strict PIN/IFSC regexes:** Non-RBI synthetic IFSCs (e.g., `"BANK001"`) or float-formatted PINs (`"560001.0"`) are safely nulled rather than crashing, which disables soft burst linking on datasets that deviate from India Post/RBI formats.
 
-## 6. Pre-Submission Double-Check List
+## 6. Open Source / Verification Checklist
 
-- [ ] **[VERIFY]** Exact RBI Digital Lending circular / consolidated Directions title, date, and permission restrictions.
-- [ ] **[VERIFY]** Current Google Play Personal Loans / Financial Services permission policy wording and effective date.
-- [ ] **[VERIFY]** Exact bibliographic entries (authors, venue, year) if formally citing PaySim, AMLSim, or Elliptic.
-- [ ] **[VERIFY]** Any external fraud base-rate, loan ticket-size, or India Android market-share figures if quoted outside the synthetic assumptions above.
+- [x] **RBI (Digital Lending) Directions, 2025** (`RBI/2025-26/36`, 8 May 2025) — verified.
+- [x] **Google Play Personal Loans policy** (Answer `9876821`) — verified.
+- [x] **FACE Q1FY26-27 digital NBFC ticket size (`₹18,802`)** — verified (scoped to digital NBFCs).
+- [x] **PaySim (EMSS 2016), AMLSim, AMLworld (NeurIPS 2023), Elliptic (arXiv:1908.02591)** — verified.
+- [ ] **`UNKNOWN` real-world fraud base rate & India lending OS share** — kept explicitly as synthetic/heuristic design assumptions rather than citing unverified figures.
