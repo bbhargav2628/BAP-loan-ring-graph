@@ -1,16 +1,17 @@
 # PS-02 · One Person, Many Phones
 
-Team ID: Yet to be assigned
+Team ID: TB-___
 
 ## How to run
 
 Zero third-party runtime dependencies (Python 3.11+ standard library only, CPU-only, deterministic).
+**Latency budget:** `< 5.0 s` per `5,000` applications (`< 1.0 ms/app`) on a single CPU core. Measured: **`462.5 ms`** (`0.0925 ms/app`) on `5,000` rows, and **`6.96 s`** (`0.1392 ms/app`) on `50,000` rows.
 
 ```bash
 # Score applications (writes application_id, fraud_score, ring_id)
 python run.py --input testcases/applications.csv --output scores.csv
 
-# Export human-readable ring reason codes
+# Export plain-English ring dossiers
 python src/explainer.py --input testcases/applications.csv --scores scores.csv --output report/explain.json
 
 # Launch the 30-second Analyst Ring View UI (or export standalone offline HTML)
@@ -20,46 +21,47 @@ python ui/app.py --input testcases/applications.csv --scores scores.csv --static
 # Retrain shipped JSON GBDT models on disjoint domain-randomized worlds
 python src/train_model.py --out-dir models --seed 2027
 
-# Optional: generate standalone 50k synthetic corpus (Node 6; NOT used to train models/*.json)
+# Optional: standalone 50k corpus generator (Node 6; NOT used to train models/*.json)
 python src/train_corpus.py --rows 50000 --out-dir dev/train_50k
 
 # Verify
 python -m unittest discover -s tests -v
 python src/lofo_eval.py --retrain-lofo
 python src/stress_eval.py
+python src/replay_eval.py
 ```
 
 ## What we built
 
 A pre-disbursal, compliant loan fraud-ring detector using strictly the 11 published application fields (`application_id`, `ts`, `name`, `dob`, `pin_code`, `device_id`, `sim_hash`, `payout_account_hash`, `ifsc`, `amount`, `channel` — no contacts, call logs, or SMS):
 
-1. **Defensive ingest (`run.py`):** Masks sentinel placeholders, nulls regex-invalid India Post `pin_code` / RBI `ifsc`, rejects non-positive/non-finite amounts, normalizes ISO/IST timestamps to UTC, and sorts/deduplicates canonically for row-shuffle invariance.
-2. **Hard & soft entity resolution (`src/entity_resolution.py`):** Links shared `device_id`, `sim_hash`, and `payout_account_hash`; adds Indian phonetic/Damerau-Levenshtein `name+dob+pin` links (bounded by `MAX_BUCKET_FANOUT = 25` and `MAX_DOB_WINDOW_CHECKS = 200`) and `PIN+IFSC+amount` burst links (`q/kh → k`, `ph → f`, `v/w → b`).
-3. **Bipartite pruning & clustering (`src/clustering.py`):** Prunes likely shared kiosks (`device_id` only — never payout accounts), cuts weak soft bridges in `O(V + E)` via iterative Tarjan, protects dense soft burst clusters, and emits score-gated `ring_id` labels.
-4. **Graph & causal temporal features (`src/graph_features.py`, `src/temporal_features.py`):** Bipartite fan-out/fan-in, sparse soft clustering, IDF rarity, and strictly past-only (`ts_j <= ts_i`) velocity/burst features.
-5. **Two-channel calibrated scorer (`src/scorer.py`, `src/train_model.py`):** Pure-Python JSON GBDTs (`models/graph_only.json`, `models/graph_plus_temp.json`) trained on disjoint domain-randomized worlds (dropping scale-sensitive raw-ID/INR/clock-hour features), blended with an unsupervised graph anomaly score via noisy-OR and deterministic tie-breaking (`:.14f`).
-6. **Analyst Ring View (`src/explainer.py`, `ui/app.py`):** Offline single-screen dashboard with KPI header, scrollable bipartite entity graph, burst timeline, accurate pattern badges (`20/20`), reason bullets, CSP headers, and HTML/JSON XSS escaping.
+1. **Defensive ingest (`run.py`):** Masks sentinels, normalizes float PINs (`"560001.0"`) and Indian `DD/MM/YYYY` DOBs, nulls regex-invalid India Post `pin_code` / RBI `ifsc`, rejects non-positive/non-finite amounts, normalizes ISO/IST timestamps to UTC, and sorts/deduplicates canonically for shuffle invariance.
+2. **Hard & soft entity resolution (`src/entity_resolution.py`):** Links shared `device_id`, `sim_hash`, and `payout_account_hash`; adds bounded Indian phonetic / Damerau-Levenshtein `name+dob+pin` links (`MAX_BUCKET_FANOUT = 25`, `MAX_DOB_WINDOW_CHECKS = 200`) and `PIN+IFSC+amount` burst links.
+3. **Local kiosk pruning & clustering (`src/clustering.py`):** Prunes likely local single-district cafés (`KIOSK_MIN_PIN3_DOMINANCE = 0.60`, dispersed DOBs, phonetic diversity; **never** applied to payout accounts), keeps scattered-PIN remote device farms active, cuts weak soft bridges via iterative `O(V + E)` Tarjan, and emits score-gated `ring_id` labels.
+4. **Graph & causal temporal features (`src/graph_features.py`, `src/temporal_features.py`):** `51` graph features + `32` past-only temporal features (`83` fused). All `10` raw PIN/IFSC background-density features are **excluded from GBDT splits** so dense cities never trigger false scores on isolated borrowers.
+5. **Evidence-ranked calibrated scorer (`src/scorer.py`, `src/train_model.py`):** Shared payout accounts rank above corroborated shared devices and calm family phones. Pure-Python JSON GBDTs (`models/graph_only.json`: `48` features; `models/graph_plus_temp.json`: `65` features; `32` depth-`4` trees, Platt-calibrated, `beta = 0.35`) blend via confidence-scaled noisy-OR (strong hard anomalies `s_unsup > 0.50` cannot be suppressed by conservative models).
+6. **30-Second Analyst Ring View (`src/explainer.py`, `ui/app.py`):** Plain-English verdict headline, `Hold for review` / `Escalate` suggestion badge, strongest-link highlighting, collapsed burst summary, honest counter-signals, collapsible ER rule summary, risk/exposure sort, CSP headers, and full HTML/JSON XSS escaping.
 
 ## Training scripts vs. benchmark (no leakage)
 
 | Script | Role | Used to train `models/*.json`? |
 |---|---|---|
-| `src/generate_testcases.py` | Produces held-out `testcases/applications.csv` (5,000 rows, 20 rings, 4 families, `seed=42`). | **No** |
-| `src/train_corpus.py` | Node 6 standalone 50,000-row corpus generator (`dev/train_50k/`); reuses helper lists/functions from `generate_testcases.py`. | **No** |
-| `src/train_model.py` | Trains `models/graph_only.json` & `models/graph_plus_temp.json` from scratch on 7 disjoint synthetic worlds (8,000 train + 2,800 cal rows, disjoint PINs/banks/names, 6 families, `seed=2027`). | **Yes** |
+| `src/generate_testcases.py` | Produces held-out `testcases/applications.csv` (5,000 rows, 21 rings, 7 families, `seed=42`). | **No** |
+| `src/train_corpus.py` | Node 6 standalone 50,000-row corpus generator (used for scale testing). | **No** |
+| `src/train_model.py` | Trains `models/graph_only.json` & `models/graph_plus_temp.json` from scratch on 8 disjoint synthetic worlds (10,400 train + 3,200 cal rows, disjoint PINs/banks/names, harder look-alikes, `seed=2027`). | **Yes** |
 
-## Verified Results (`testcases/applications.csv`, 5,000 rows, commit `46db658`)
+## Verified Results
 
-- **Latency:** ~439 ms total (~0.088 ms/application) on CPU.
-- **Detection:** `20/20` rings matched (1-to-1 greedy), `Ring-P = 1.000`, `Ring-R = 1.000`, `Ring-F1 = 1.000`, `MeanJaccard = 1.000`, `Recall@2%FPR = 1.0000`, `ROC-AUC = 1.0000`, `PR-AUC = 1.0000`.
-- **Explainer Badges:** `20/20` exact pattern classifications (`5` each: `Mule Payout Funnel`, `SIM-Box / Device Farm`, `Synthetic Identity / Name-DOB Jitter`, `Coordinated Velocity Burst`).
-- **Leave-One-Family-Out (`--retrain-lofo`):** `5/5` (`recall = 1.000`, `j = 1.000`, `Recall@2%FPR = 1.0000`) per held-out target family.
-- **Stress Suite (`src/stress_eval.py`):** `7/7 PASS` (0% fraud, 10% high-fraud, TZ shift, row shuffle, sentinels, pan-India kiosk, malformed/empty/1-row CSVs).
-- **Tests:** `48/48` unit & regression tests passing (`tests/test_hardening.py` locks down all P0/P1 audit fixes).
+- **Harder 7-family benchmark (`testcases/`, 5,000 rows, 5.40% fraud):** `18/21` rings (`pred=18`, **`Ring-P = 1.000`**, `Ring-R = 0.857`, `Ring-F1 = 0.923`, `MeanJaccard = 0.857`, **`Recall@2%FPR = 0.9185`**, `ROC-AUC = 0.9568`, `PR-AUC = 0.9281`), **`0/4,730` benign rows ringed**. Honest miss: `varied_amount_burst` (`0/3`).
+- **True Leave-One-Family-Out (`--retrain-lofo`):** `3/3` on `burner_sim_farm`, `mule_payout_funnel`, `slow_mule_payout_funnel`, and `scattered_pin_device_farm`; honest `0/3` misses on soft-only `synthetic_identity_jitter`, `coordinated_velocity_burst`, and `varied_amount_burst`.
+- **17 Adversarial / Unseen Scenarios (`S1–S7` + `U1–U10`):** **`0` false rings across all 17 scenarios** (details in `report/evaluation.md`), including dense 3-PIN city (`U1`: `0/2,000` FP), 1-PIN café (`S2`), honest families (`S3`), salary-day spikes (`S7`), payout pairs (`S4`: `R@2% = 1.000`), and slow scattered-PIN farms (`S1`: `25/25`).
+- **50,000-row scale test:** `6.96 s` (`0.1392 ms/app`), `250/250` rings (`Ring-R = 1.000`, `Ring-P = 0.909`, `R@2%FPR = 1.0000`).
+- **Unit & stress suites:** `54/54` unit/regression tests OK · `8/8` `stress_eval.py` checks PASS.
 
-> **Honest generalization caveat:** Synthetic `1.000` scores measure clean execution on known attack-family concepts—not expected real-world accuracy. Hidden organiser/partner datasets with unseen attack patterns, single-PIN physical kiosks, small shared offices (`6–11` users), dense velocity bursts, sub-₹500 loan bands, or non-RBI IFSC formats will likely score lower. Additionally, `--retrain-lofo` holds out 1 of the 4 benchmark families from GBDT training while retaining 2 extra synthetic families and hand-designed entity-resolution rules. See `report/assumptions.md` for full priors and limitations.
+## Documentation & references
 
-## Data, models & documentation
-
-- **Synthetic data only:** Zero real or personal customer data. Assumptions, public-source framing, and verification flags live in `report/assumptions.md` and `report/summary.md`.
-- **Models:** Self-trained pure-Python JSON GBDTs in `models/` (`graph_only.json`, `graph_plus_temp.json`), zero external pretrained weights or runtime packages.
+- [report/assumptions.md](report/assumptions.md) — Verified RBI/Google Play/FACE/literature URLs, generator priors, and feature reconciliation.
+- [report/evaluation.md](report/evaluation.md) — Full per-family, LOFO, adversarial, latency, and batch-vs-replay results.
+- [report/summary.md](report/summary.md) — Executive summary (<= 150 words).
+- [report/demo_script.md](report/demo_script.md) — 3–5 minute demo walkthrough script.
+- **Synthetic data only:** Zero real or personal customer data. No external pretrained weights or runtime packages.

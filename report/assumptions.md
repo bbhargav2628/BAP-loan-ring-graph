@@ -1,6 +1,6 @@
 # Synthetic Data, Entity-Resolution & Evaluation Assumptions
 
-> **Compliance & Privacy Notice:** Zero real borrower records, personal PII, or proprietary lender datasets are used anywhere in this repository. All identifiers (`device_id`, `sim_hash`, `payout_account_hash`) are deterministic salted SHA-256 hex stubs generated synthetically. Items marked **[VERIFY]** should be checked against the latest official primary source before citing an exact circular number, effective date, or external statistic in slides or reports.
+> **Compliance & Privacy Notice:** Zero real borrower records, personal PII, or proprietary lender datasets are used anywhere in this repository. All identifiers (`device_id`, `sim_hash`, `payout_account_hash`) are deterministic salted SHA-256 hex stubs generated synthetically.
 
 ## 1. Field Scope & Regulatory Boundary
 
@@ -8,11 +8,18 @@ Inference (`run.py`) accepts strictly the 11 published application fields:
 `application_id`, `ts`, `name`, `dob`, `pin_code`, `device_id`, `sim_hash`, `payout_account_hash`, `ifsc`, `amount`, `channel`.
 Contacts, call logs, SMS content, installed-app lists, and media/files are never ingested or derived.
 
-- **Reserve Bank of India (RBI) Digital Lending framework** (*Guidelines on Digital Lending* and subsequent consolidated Directions **[VERIFY exact circular number, consolidation date, and clause text in force]**): Shapes our data-minimization boundary—explicit, purpose-limited application fields without accessing device contacts, call logs, or local media.
-- **Google Play Financial Services / Personal Loans policy** (**[VERIFY current policy page wording and effective date]**): Personal loan apps are restricted from sensitive device permissions (e.g., contacts, call logs, SMS, photos/videos). Our pipeline operates purely on application-time form fields and hashed technical identifiers.
-- **India Post Postal Index Number (PIN) format**: Validated with `^[1-9][0-9]{5}$` (6 digits; leading digit `1–9` covering the 8 geographic postal zones plus Army Postal Service zone `9`, rejecting `0`-prefixed placeholders). **[VERIFY wording if referencing India Post's official PIN handbook.]**
-- **RBI Indian Financial System Code (IFSC) format**: Validated with `^[A-Z]{4}0[A-Z0-9]{6}$` (4-letter bank code, reserved `0` in position 5, 6-character branch code). **[VERIFY exact format specification on the RBI IFSC directory documentation.]**
-- **Missing / sentinel masking**: Common placeholders (`""`, `"null"`, `"none"`, `"na"`, `"n/a"`, `"nan"`, `"nil"`, `"unknown"`, `"undef"`, `"undefined"`, `"-"`, `"--"`, `"0"`, `"0000"`) plus regex-invalid PIN/IFSC values and non-positive/non-finite amounts are nulled prior to linking so unrelated rows never merge on missing data.
+- **Reserve Bank of India (Digital Lending) Directions, 2025** — `RBI/2025-26/36` (`DOR.STR.REC.19/21.07.001/2025-26`), issued **8 May 2025**: consolidates digital lending rules including direct disbursal into the borrower's bank account (making payout-account reuse the hardest identifier for a ring to hide) and strict data-minimization expectations.
+  - Official RBI Master Directions: https://www.rbi.org.in/Scripts/BS_ViewMasCirculardetails.aspx?id=12848
+  - Official Press Release: https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=58890
+- **Google Play Personal Loans & Financial Services Policies**: Personal loan apps are prohibited from accessing sensitive device permissions such as contacts, photos, videos, external storage, and call logs.
+  - Personal Loans / Restricted Permissions: https://support.google.com/googleplay/android-developer/answer/9876821
+  - Financial Services Policy: https://support.google.com/googleplay/android-developer/answer/10858702
+  - Permissions Policy: https://support.google.com/googleplay/android-developer/answer/9047303
+- **RBI Indian Financial System Code (IFSC) Format**: Validated with `^[A-Z]{4}0[A-Z0-9]{6}$` (4-letter bank code, reserved `0` in position 5, 6-character branch code).
+  - Official RBI IFSC Portal: https://m.rbi.org.in/Scripts/IFSCDetails.aspx
+  - Official NEFT Branch Data: https://rbi.org.in/Scripts/bs_viewcontent.aspx?Id=2009
+- **India Post Postal Index Number (PIN) Format**: Validated with `^[1-9][0-9]{5}$` (6 digits; leading digit `1–9` for India's 8 geographic zones + Army Postal Service zone `9`, rejecting `0`-prefixed placeholders). Float-formatted exports (`"560001.0"`) are normalized to `"560001"` before validation.
+- **Missing / sentinel masking**: Common placeholders (`""`, `"null"`, `"none"`, `"na"`, `"n/a"`, `"nan"`, `"nil"`, `"unknown"`, `"undef"`, `"undefined"`, `"-"`, `"--"`, `"0"`, `"0000"`), regex-invalid PIN/IFSC values, and non-positive/non-finite amounts are nulled prior to linking so unrelated rows never merge on missing data.
 
 ## 2. Synthetic Generator Assumptions & Base-Rate Priors
 
@@ -20,56 +27,52 @@ The repository contains three distinct synthetic data paths (kept intentionally 
 
 | File | Purpose | Seed / Size | Overlap |
 |---|---|---|---|
-| `src/generate_testcases.py` | Held-out evaluation benchmark (`testcases/applications.csv`) | `seed=42`, `5,000` rows, 90-day window (`2026-09-01` to `2026-11-29`) | Benchmark only; never read by trainers |
-| `src/train_corpus.py` | Standalone 50k domain-randomized training corpus generator (Node 6) | `seed=20260901`, `50,000` rows | Imports helper lists/functions (`FIRST_NAMES`, `LAST_NAMES`, `pick_region`, `make_ifsc`, `LOAN_AMOUNTS`, `mutate_name`, `shift_dob`) from `generate_testcases.py`; **not** used to train `models/*.json` |
-| `src/train_model.py` | Trains shipped `models/graph_only.json` & `models/graph_plus_temp.json` | `seed=2027`, `8,000` train + `2,800` cal rows across 7 worlds | Uses disjoint regional PIN/bank priors (`8` regions, `40` PINs) and disjoint name lists; adds 2 extra attack families (`slow_drip_shared_device`, `two_phone_soft_bridged`) |
+| `src/generate_testcases.py` | Held-out evaluation benchmark (`testcases/applications.csv`) | `seed=42`, `5,000` rows, 90-day window (`2026-09-01` to `2026-11-29`) | Benchmark only; never read by `src/train_model.py` |
+| `src/train_corpus.py` | Standalone 50k synthetic corpus generator (Node 6, used for scale testing) | `seed=20260901`, `50,000` rows | Imports helper lists/functions from `generate_testcases.py`; **not** used to train `models/*.json` |
+| `src/train_model.py` | Trains shipped `models/graph_only.json` & `models/graph_plus_temp.json` | `seed=2027`, `10,400` train + `3,200` cal rows across 8 worlds | Disjoint regional PIN/bank priors (`8` regions, `40` PINs) and disjoint name lists; `8` ring families + size-2 payout-pair fraud + harder honest look-alikes |
 
 ### Key Parameter Priors
 
-| Dimension | Implemented Value | Rationale & Caveat |
+| Dimension | Implemented Value | Source / Rationale & Caveat |
 |---|---|---|
-| **Fraud ring share** | `~6%` in `testcases/` (`20` rings × `11–18` apps); `0%–10%` sweep in `train_model.py`; hardness gate allows `2%–10%` | Consistent with commonly discussed single-digit application-fraud priors in digital credit and high-abuse promotional bursts. **[VERIFY any specific industry base-rate percentage from RBI Annual Report or bureau/vendor reports before quoting an exact external figure.]** |
-| **Time window** | `89` offset days (`<= 90` calendar days); UTC/ISO normalization (`+05:30` IST and `Z` handled identically) | Matches the 90-day evaluation window. Naive timestamps are treated as UTC; mixed naive/offset inputs within one CSV can shift relative gaps. |
-| **Loan amounts** | Discrete tiers INR `1,000` to `50,000` in `generate_testcases.py`; `train_model.py` adds a `continuous` regime (`INR 1,500–48,500`) | Proxy for small-ticket Indian digital micro-loans. Raw amount features (`amount_log`, `amount_is_round_1k`, `amount_is_round_5k`) are excluded from GBDT splits. **[VERIFY typical Indian digital personal-loan ticket-size band if citing an external benchmark.]** |
-| **Channel mix** | `android` 82%, `ios` 11%, `web` 7% (`testcases/`); randomized around `76%–86%` Android in `train_corpus.py` | Directional proxy reflecting Android's dominant share in Indian mobile lending. **[VERIFY exact current India Android/iOS OS share before quoting a numeric external figure.]** |
-| **Time-of-day pattern** | `88%` of benign apps between `08:00–22:59` (`testcases/`); burst rings skewed to `01:00–05:59` | Behavioral modeling assumption. Clock-hour features (`odd_hour_utc`, `comp_odd_hour_ratio`) are excluded from GBDT splits so models cannot memorize timestamp offsets or timezone shifts. |
-| **Applicant DOB & age** | Ages `21–58`, days `1–28` (avoids invalid calendar dates); jitter shifts of `-45` to `+30` days in synthetic-ID attacks | Standard adult lending band; day `29–31` omitted purely for calendar simplicity. **[VERIFY lender-specific age policy if citing externally.]** |
-| **Regional PIN–IFSC hubs** | `7` metro/regional hubs in `generate_testcases.py`; `8` disjoint regional groups in `train_model.py` | Illustrative real Indian PIN prefixes mapped to plausible major bank codes; not population-weighted to India Post/RBI branch counts. |
-| **Benign hard negatives** | `18` household pairs (shared device, `10–35` days apart), `4` common-name clusters (`6` apps each, same PIN+IFSC across 90 days), opt-in shared kiosk (`24` apps via `--include-kiosk`) | Penalizes naive device-sharing and common-name over-merging. Known gap: physical single-PIN kiosks and size `6–11` small-shop hubs are under-represented (see Section 5). |
+| **Fraud ring share** | `5.40%` (`270/5,000`, `21` rings across `7` families) in `testcases/`; `0%–10%` sweep in `train_model.py` | **Design choice inside the competition's 2%–10% label rule**, not a cited real-world application-fraud base rate (no single authoritative public Indian digital-loan application-fraud base rate is cited). |
+| **Loan amounts** | Discrete tiers INR `1,000–50,000` (`testcases/`); `train_model.py` adds continuous `INR 1,500–48,500` | Centered near the **FACE / CRIF High Mark Q1 FY27 (Apr–Jun 2026)** digital NBFC personal-loan average ticket of **₹18,802** (scope: digital NBFCs only; traditional NBFCs and banks are larger): https://faceofindia.org/wp-content/uploads/2026/09/Digital-Personal-Loans_-Q1FY26-27.pdf |
+| **Time window** | `89` offset days (`<= 90` calendar days); UTC/ISO normalization (`+05:30` IST and `Z` handled identically); Indian `DD/MM/YYYY` & `DD-MM-YYYY` DOBs supported | Matches the 90-day evaluation window. Naive timestamps are treated as UTC. |
+| **Channel mix** | `android` 82%, `ios` 11%, `web` 7% (`testcases/`) | Directional mobile-first modeling assumption (unsourced exact OS percentage). |
+| **Time-of-day pattern** | `88%` benign apps `08:00–22:59`; burst rings skewed `01:00–05:59` | Modeling assumption. Clock-hour features (`odd_hour_utc`, `comp_odd_hour_ratio`) are **excluded** from GBDT splits so models cannot memorize timestamp quirks. |
+| **Applicant DOB & age** | Ages `21–58`, days `1–28`; jitter shifts `-45` to `+30` days in synthetic-ID attacks | Standard adult lending band; day `29–31` omitted for calendar simplicity. |
+| **Benign hard negatives** | `12` household pairs (same phone, weeks apart), `10` honest families (size `4–6`), `3` calm small shops (`6–9`), `2` single-PIN local cyber-cafés (`22–28`), `2` daytime salary-day spikes (`16–20`), `4` common-name clusters | Tests resistance against realistic Indian shared-device and busy-branch look-alikes. |
 
 ## 3. Literature-Inspired Graph & Attack Motifs
 
-No external datasets or code were copied; attack topologies are conceptually inspired by public financial-fraud simulation literature (**[VERIFY exact authors, publication venues, and years before adding formal bibliographic citations]**):
+No external datasets or code were copied; attack topologies are conceptually inspired by public financial-crime simulation literature:
 
-- **PaySim** (Lopez-Rojas, Elmir & Axelsson — mobile-money synthetic transaction simulation): Motivates modeling aggregate velocity/amount-band bursts and multi-entity synthetic simulation with explicit assumptions rather than exposing real customer logs.
-- **AMLSim** (IBM Research synthetic anti-money-laundering graph simulator): Motivates canonical graph motifs—fan-in (**mule payout funnel**), fan-out (**burner SIM / device farm**), and coordinated temporal bursts—plus multi-hop bridge structure.
-- **Elliptic dataset** (Weber et al. — illicit-entity graph benchmark concepts): Motivates strict temporal awareness (causal past-only features at pre-disbursal time) and evaluating structural graph signals instead of raw entity memorization.
+- **PaySim** (Lopez-Rojas, Elmir & Axelsson, *EMSS 2016*): synthetic mobile-money simulator motivating aggregate velocity/burst simulation without exposing customer logs.
+  - Paper: https://www.diva-portal.org/smash/record.jsf?pid=diva2:1063385
+  - Code: https://github.com/EdgarLopezPhD/PaySim
+- **AMLworld** (Altman et al., *NeurIPS 2023 Datasets & Benchmarks*, `arXiv:2306.16424`): realistic synthetic multi-bank AML transaction graphs.
+  - Paper: https://arxiv.org/abs/2306.16424
+- **IBM AMLSim**: synthetic graph motifs — fan-in (**mule payout funnel**), fan-out (**burner SIM / device farm**), chains, and coordinated bursts.
+  - Code: https://github.com/IBM/AMLSim
+- **Elliptic** (Weber et al., *2019*, `arXiv:1908.02591`): temporal illicit-entity graph benchmarking motivating causal past-only features and structural topology over raw ID memorization.
+  - Paper: https://arxiv.org/abs/1908.02591
 
-Attack families modeled in `testcases/`:
-1. `burner_sim_farm`: 2–3 devices rotating fresh SIM hashes rapidly with a bridge payout account.
-2. `mule_payout_funnel`: Distinct devices, SIMs, and mismatched borrower PINs funneling into 1–2 mule payout accounts sharing one branch IFSC.
-3. `synthetic_identity_jitter`: Fresh device/SIM/payout IDs per row with phonetic/OCR name mutations, shifted DOBs, shared PIN, and identical loan amount.
-4. `coordinated_velocity_burst`: Tight early-morning burst sharing PIN, branch IFSC, exact amount band, and sparse size-2 SIM bridges.
+## 4. Entity-Resolution, Pruning & Scoring Rules
 
-## 4. Entity-Resolution, Pruning & Scoring Assumptions
+- **Indian phonetic transliteration & typo matching (`src/entity_resolution.py`):** Folds `q→k` before digraphs (`sh→s`, `ch→c`, `ph→f`, `gh→g`, `kh→k`, `th→t`, `dh→d`, `bh→b`, `jh→j`, `aa→a`, `ee→i`, `oo→u`, `v/w→b`, `z→j`, `y→i`), collapses repeats, keeps consonant skeleton. Bounded Damerau-Levenshtein requires `edit_dist <= 2` and `similarity >= 0.75`, within same `pin_code` and `|DOB gap| <= 45` days (`MAX_BUCKET_FANOUT = 25` matches, `MAX_DOB_WINDOW_CHECKS = 200` comparisons per anchor).
+- **Coordinated burst edges (`src/entity_resolution.py`):** Pairs sharing `(pin_code, ifsc, round(amount / 1000))` within `120` min (`weight = 0.78` if `<= 30` min, else `0.62`), capped at `12` forward neighbors; non-positive and non-finite amounts excluded.
+- **Local kiosk vs. scattered-PIN farm pruning (`src/clustering.py`):** Applied **only** to `device_id` buckets — **never** `payout_account_hash`. A device is pruned as a benign local kiosk/café only when ALL hold: size `>= 12`, span `> 14` days, peak 24h share `< 0.25`, unique payout ratio `>= 0.85`, unique `(name, dob)` ratio `>= 0.85`, **local postal-district concentration `KIOSK_MIN_PIN3_DOMINANCE = 0.60`** (rejects remote pan-India scattered-PIN device farms), **90-day DOB cluster `< 0.40`**, and **phonetic name diversity `>= 0.70`** (rejects same-PIN slow-drip synthetic-ID jitter rings).
+- **Evidence hierarchy (`src/scorer.py`):** `s_hard` combines four explicit channels: **shared payout account** (highest priority; even size-2 pairs are never household-damped) > **shared SIM** > **shared device** (damped to `0.18×` unless corroborated by burst timing, scattered PINs, identity repetition, or shared payout) > **multi-anchor overlap**. Pure circumstantial bursts (zero hard links and zero `name_dob_pin` links) receive a `0.55` discount.
+- **Calibrated JSON GBDT + confidence-scaled noisy-OR (`src/scorer.py`, `src/train_model.py`):**
+  - Feature reconciliation: `51` graph features + `32` temporal features = **`83` total fused features**.
+  - `18` scale-sensitive / density features excluded from GBDT splits (`SCALE_SENSITIVE_FEATURES`): `pin_idf`, `ifsc_idf`, `name_dob_idf`, `amount_log`, `amount_is_round_1k`, `amount_is_round_5k`, `odd_hour_utc`, `comp_odd_hour_ratio`, `pin_vel_15m/1h/6h/24h`, `ifsc_vel_15m/1h/6h/24h`, `pin_gap_burst`, `ifsc_gap_burst`.
+  - Shipped models (`32` trees, max depth `4`, Platt-calibrated, `beta = 0.35`): **`models/graph_only.json` uses `48` features** (`51 - 3` raw IDFs); **`models/graph_plus_temp.json` uses `65` features** (`83 - 18` excluded).
+  - Strong unsupervised hard anomalies (`s_unsup > 0.50`) smoothly boost effective noisy-OR weight up to `0.85` so conservative models cannot suppress unseen hard-linked attacks.
 
-- **Indian phonetic transliteration & typo matching (`src/entity_resolution.py`):** Folds `q→k` prior to digraph folding (`sh→s`, `ch→c`, `ph→f`, `gh→g`, `kh→k`, `th→t`, `dh→d`, `bh→b`, `jh→j`, `aa→a`, `ee→i`, `oo→u`, `v/w→b`, `z→j`, `y→i`), collapses duplicate characters, and preserves a consonant skeleton (retaining the leading character). Bounded Damerau-Levenshtein requires `edit_dist <= 2` and `similarity >= 0.75`, scoped strictly within the same `pin_code` and `|DOB gap| <= 45` days (capped at `MAX_BUCKET_FANOUT = 25` matches and `MAX_DOB_WINDOW_CHECKS = 200` comparisons per anchor).
-- **Coordinated burst edges (`src/entity_resolution.py`):** Pairs sharing `(pin_code, ifsc, round(amount / 1000))` within `120` minutes (`weight = 0.78` if `<= 30` min, else `0.62`), capped at `12` forward neighbors; non-positive (`<= 0.0`) and non-finite amounts are excluded.
-- **Kiosk vs. mule pruning (`src/clustering.py`):** Applied **only** to `device_id` buckets, never `payout_account_hash` (a mule payout reused across weeks remains high-risk). Requires size `>= 12`, span `> 14` days, peak 24h share `< 0.25`, unique payout ratio `>= 0.85`, unique `(name, dob)` ratio `>= 0.85`, and dominant PIN/IFSC share `<= 0.35`.
-- **Tarjan bridge pruning & ring gating (`src/clustering.py`):** Iterative `O(V + E)` bipartite Tarjan cuts weak soft bridges (`weight < 0.75`) that span `> 7` days or cross both PIN and IFSC. `extract_rings()` enforces `min_size >= 3`, median + `core_count >= 2`, and either `hard_ratio >= 0.50` or (`soft_density >= 0.50` or `avg_soft_deg >= 2.0`) with `median >= thr_med + 0.08`. Step 2.5 preserves dense soft burst members (`scores[u] >= thr_med` and `comp_soft_deg[u] >= 3`).
-- **Calibrated GBDT + noisy-OR (`src/scorer.py`):** Pure-Python JSON GBDTs (`24` trees, depth `3`, Platt-calibrated, `beta = 0.40`) exclude 8 scale-sensitive features (`pin_idf`, `ifsc_idf`, `name_dob_idf`, `amount_log`, `amount_is_round_1k`, `amount_is_round_5k`, `odd_hour_utc`, `comp_odd_hour_ratio`). Combined via noisy-OR `1 - (1 - p_sup) * (1 - beta * s_unsup)` with soft-channel cap `SOFT_GAMMA = 0.65`, `w_factor = min(1, soft_w_max / 1.2)`, size-2 household dampening `0.55`, and deterministic tie-breaking (`1e-4` to `1e-8`, formatted at `:.14f`).
+## 5. Known Limitations
 
-## 5. Known Limitations & Honest Generalization Caveats
-
-1. **Synthetic `1.000` scores overstate real-world performance:** `testcases/applications.csv` shares conceptual attack definitions with our pipeline design even though IDs, names, PINs, and training worlds are disjoint. Unseen partner/team datasets with novel fraud patterns, noisier labels, or different distributions will likely score substantially lower.
-2. **LOFO retraining caveat:** `src/lofo_eval.py --retrain-lofo` removes one target family at a time from `src/train_model.py`, while the two extra training families (`slow_drip_shared_device`, `two_phone_soft_bridged`) stay in training and our hand-tuned entity-resolution / clustering thresholds were designed with all four motifs in mind. True zero-prior unseen-attack performance is therefore less optimistic than `5/5`.
-3. **Single-PIN physical kiosks & small shops:** `KIOSK_MAX_GEO_DOMINANCE = 0.35` protects against same-PIN slow-drip synthetic-ID rings, but means a genuine neighborhood CSC/cyber-cafe serving one PIN code (`pin_dom` near `1.0`) will **not** be pruned. Similarly, legitimate shared office phones with `6–11` borrowers fall below `KIOSK_MIN_SIZE = 12`.
-4. **Scale-dependent velocity & burst buckets:** Raw causal velocity counts (`pin_vel_*`, `ifsc_vel_*`, `pin_gap_burst`, `ifsc_gap_burst`) remain in the GBDT; much denser datasets (50k+ rows in few PINs or salary-day spikes) or sub-`₹500` micro-loans (where `round(amt / 1000)` collapses to `0`) can elevate false positives.
-5. **Strict PIN/IFSC regexes:** Non-RBI synthetic IFSCs (e.g., `"BANK001"`) or float-formatted PINs (`"560001.0"`) are safely nulled rather than crashing, which disables soft burst linking on datasets that deviate from India Post/RBI formats.
-
-## 6. Pre-Submission Double-Check List
-
-- [ ] **[VERIFY]** Exact RBI Digital Lending circular / consolidated Directions title, date, and permission restrictions.
-- [ ] **[VERIFY]** Current Google Play Personal Loans / Financial Services permission policy wording and effective date.
-- [ ] **[VERIFY]** Exact bibliographic entries (authors, venue, year) if formally citing PaySim, AMLSim, or Elliptic.
-- [ ] **[VERIFY]** Any external fraud base-rate, loan ticket-size, or India Android market-share figures if quoted outside the synthetic assumptions above.
+1. **Same-PIN slow-drip farm with unrelated identities & unique payouts:** Indistinguishable from a 1-PIN local CSC kiosk under the 11 allowed fields.
+2. **Size-2 fraud pairs (`ring_id` vs. `fraud_score`):** Caught by `fraud_score` (`Recall@2%FPR = 1.000` on S4), omitted from `ring_id` because rings require `>= 3` members.
+3. **Pure circumstantial bursts (`varied_amount_burst` / S5):** Without shared IDs or matching amounts, clustering 12 strangers into a ring risks mass false rings on dense cities (**U1**) and salary-day spikes (**S7**).
+4. **Non-RBI synthetic IFSC formats (`U6`):** Safely nulled to prevent false merges on malformed data, trading recall on non-standard IFSC bursts.
+5. **Batch vs. live streaming pre-disbursal:** See `report/evaluation.md` for measured past-only replay comparison (`src/replay_eval.py`).
