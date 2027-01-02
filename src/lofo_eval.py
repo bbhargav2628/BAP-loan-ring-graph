@@ -38,6 +38,7 @@ ATTACK_FAMILIES = (
     "mule_payout_funnel",
     "synthetic_identity_jitter",
     "coordinated_velocity_burst",
+    "multi_hop_chain",
 )
 
 

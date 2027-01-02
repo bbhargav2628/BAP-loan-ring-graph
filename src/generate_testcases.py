@@ -136,25 +136,24 @@ def make_legitimate_app(rng: random.Random, shared_device=None, shared_pin=None,
 
 
 def generate_burner_sim_farm_ring(rng: random.Random, ring_key: str, size: int):
-    """Family 1: 2-3 devices cycling burner SIMs in short bursts, loosely bridged."""
+    """Family 1: 2-3 devices cycling burner SIMs, bridged via shared payout (or 1 device for tiny rings)."""
     pin, bank = pick_region(rng)
-    n_devices = 2 if size < 14 else 3
+    n_devices = 1 if size <= 4 else (2 if size < 9 else 3)
     devices = [hex_id(rng, "d_") for _ in range(n_devices)]
     bridge_payout = hex_id(rng)
-    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 3), hours=rng.randint(0, 22))
+    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 3), hours=rng.randint(8, 21))
     rows = []
     for k in range(size):
         dev = devices[k % n_devices]
-        ts = base_ts + dt.timedelta(minutes=k * rng.randint(4, 14), seconds=rng.randint(0, 59))
-        # Connect the sub-devices cleanly via 1 shared bridge payout per device switch, otherwise fresh payout
-        payout = bridge_payout if k < n_devices else hex_id(rng)
+        ts = base_ts + dt.timedelta(minutes=k * rng.randint(5, 18), seconds=rng.randint(0, 59))
+        payout = bridge_payout if (n_devices > 1 and k < n_devices) else hex_id(rng)
         rows.append({
             "ts_dt": ts,
             "name": f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}",
             "dob": random_dob(rng),
             "pin_code": pin,
             "device_id": dev,
-            "sim_hash": hex_id(rng),  # fresh burner SIM every application
+            "sim_hash": hex_id(rng),
             "payout_account_hash": payout,
             "ifsc": make_ifsc(rng, bank),
             "amount": rng.choice([5000, 8000, 10000, 15000, 20000]),
@@ -166,18 +165,21 @@ def generate_burner_sim_farm_ring(rng: random.Random, ring_key: str, size: int):
 
 
 def generate_mule_payout_funnel_ring(rng: random.Random, ring_key: str, size: int):
-    """Family 2: Many distinct devices/SIMs funneling loans into 1-2 mule payout accounts."""
-    n_mules = 1 if size < 12 else 2
+    """Family 2: Distinct devices/SIMs funneling slow-drip or burst loans into 1-2 mule payouts."""
+    n_mules = 1 if size < 8 else 2
     mules = [hex_id(rng) for _ in range(n_mules)]
     _, bank = pick_region(rng)
     shared_ifsc = make_ifsc(rng, bank)
     bridge_dev = hex_id(rng, "d_")
-    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 3), hours=rng.randint(6, 20))
+    slow_drip = rng.random() < 0.5
+    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 25), hours=rng.randint(8, 20))
     rows = []
     for k in range(size):
-        pin, _ = pick_region(rng)  # mismatched borrower PINs funneling to common mule branch
-        ts = base_ts + dt.timedelta(minutes=k * rng.randint(12, 35), seconds=rng.randint(0, 59))
-        # When 2 mules exist, first pair shares bridge_dev so the two mule sub-hubs belong to one ring
+        pin, _ = pick_region(rng)
+        if slow_drip:
+            ts = base_ts + dt.timedelta(days=k * rng.randint(1, 3), minutes=rng.randint(0, 180))
+        else:
+            ts = base_ts + dt.timedelta(minutes=k * rng.randint(12, 35), seconds=rng.randint(0, 59))
         dev = bridge_dev if (n_mules == 2 and k in (0, 1)) else hex_id(rng, "d_")
         rows.append({
             "ts_dt": ts,
@@ -197,30 +199,31 @@ def generate_mule_payout_funnel_ring(rng: random.Random, ring_key: str, size: in
 
 
 def generate_synthetic_identity_jitter_ring(rng: random.Random, ring_key: str, size: int):
-    """Family 3: Rotated devices/SIMs/payouts with mutated Name + shifted DOB + shared PIN."""
+    """Family 3: Rotated devices/SIMs/payouts with mutated Name + shifted DOB (including cross-PIN variants)."""
     pin, bank = pick_region(rng)
     shared_ifsc = make_ifsc(rng, bank)
     anchor_name = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
     anchor_dob = random_dob(rng, 24, 42)
     base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 5), hours=rng.randint(9, 21))
     fixed_amount = rng.choice([8000, 10000, 15000, 20000])
+    cross_pin = rng.random() < 0.25
     rows = []
     for k in range(size):
         ts = base_ts + dt.timedelta(minutes=k * rng.randint(15, 45), seconds=rng.randint(0, 59))
-        # Minimal hard links (only occasional pair reuse) to punish exact-match-only baselines
-        dev = hex_id(rng, "d_")
-        sim = hex_id(rng)
-        payout = hex_id(rng)
+        row_pin = pick_region(rng)[0] if cross_pin else pin
+        row_name = anchor_name if (k == 0 or cross_pin) else mutate_name(rng, anchor_name)
+        row_dob = anchor_dob if (k == 0 or cross_pin) else shift_dob(rng, anchor_dob)
+        amt_k = int(round(fixed_amount * rng.uniform(0.95, 1.05)))
         rows.append({
             "ts_dt": ts,
-            "name": anchor_name if k == 0 else mutate_name(rng, anchor_name),
-            "dob": anchor_dob if k == 0 else shift_dob(rng, anchor_dob),
-            "pin_code": pin,
-            "device_id": dev,
-            "sim_hash": sim,
-            "payout_account_hash": payout,
+            "name": row_name,
+            "dob": row_dob,
+            "pin_code": row_pin,
+            "device_id": hex_id(rng, "d_"),
+            "sim_hash": hex_id(rng),
+            "payout_account_hash": hex_id(rng),
             "ifsc": shared_ifsc,
-            "amount": fixed_amount,
+            "amount": amt_k,
             "channel": "android",
             "ring_key": ring_key,
             "attack_family": "synthetic_identity_jitter",
@@ -229,17 +232,18 @@ def generate_synthetic_identity_jitter_ring(rng: random.Random, ring_key: str, s
 
 
 def generate_coordinated_velocity_burst_ring(rng: random.Random, ring_key: str, size: int):
-    """Family 4: Synchronized narrow-window burst sharing PIN + IFSC + amount band + sparse bridges."""
+    """Family 4: Synchronized daytime/overnight bursts sharing PIN + IFSC + exact/near amount + SIM bridges."""
     pin, bank = pick_region(rng)
     shared_ifsc = make_ifsc(rng, bank)
-    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 3), hours=rng.randint(1, 5))
+    burst_hour = rng.randint(10, 19) if rng.random() < 0.5 else rng.randint(1, 5)
+    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 3), hours=burst_hour)
     target_amount = rng.choice([20000, 25000, 30000, 50000])
-    # A couple of sparse pairwise links (size-2 bridges) plus tight synchronized velocity
     pair_sims = [hex_id(rng), hex_id(rng)]
     rows = []
     for k in range(size):
         ts = base_ts + dt.timedelta(minutes=k * rng.randint(2, 6), seconds=rng.randint(0, 59))
-        sim = pair_sims[0] if k in (0, 1) else (pair_sims[1] if k in (2, 3) else hex_id(rng))
+        sim = pair_sims[0] if k in (0, 1) else (pair_sims[1] if (size >= 4 and k in (2, 3)) else hex_id(rng))
+        amt_k = int(round(target_amount * rng.uniform(0.98, 1.02))) if rng.random() < 0.5 else target_amount
         rows.append({
             "ts_dt": ts,
             "name": f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}",
@@ -249,10 +253,44 @@ def generate_coordinated_velocity_burst_ring(rng: random.Random, ring_key: str, 
             "sim_hash": sim,
             "payout_account_hash": hex_id(rng),
             "ifsc": shared_ifsc,
-            "amount": target_amount,
+            "amount": amt_k,
             "channel": "web" if k % 3 == 0 else "android",
             "ring_key": ring_key,
             "attack_family": "coordinated_velocity_burst",
+        })
+    return rows
+
+
+def generate_multi_hop_chain_ring(rng: random.Random, ring_key: str, size: int):
+    """Family 5: Stealthy multi-hop device -> SIM -> payout chain (evades single-field baselines)."""
+    pin, bank = pick_region(rng)
+    shared_ifsc = make_ifsc(rng, bank)
+    base_ts = START_DT + dt.timedelta(days=rng.randint(2, WINDOW_DAYS - 5), hours=rng.randint(9, 20))
+    devs = [hex_id(rng, "d_") for _ in range(size)]
+    sims = [hex_id(rng) for _ in range(size)]
+    pays = [hex_id(rng) for _ in range(size)]
+    rows = []
+    for k in range(size):
+        ts = base_ts + dt.timedelta(minutes=k * rng.randint(15, 45), seconds=rng.randint(0, 59))
+        # Consecutive overlap cycling across SIM -> device -> payout so every hop is connected
+        dev_k = devs[k - 1] if (k > 0 and k % 3 == 1) else devs[k]
+        sim_k = sims[k - 1] if (k > 0 and k % 3 == 2) else sims[k]
+        pay_k = pays[k - 1] if (k > 0 and k % 3 == 0) else pays[k]
+        if k == size - 1 and size >= 4:
+            sim_k = sims[0]
+        rows.append({
+            "ts_dt": ts,
+            "name": f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}",
+            "dob": random_dob(rng, 22, 46),
+            "pin_code": pin,
+            "device_id": dev_k,
+            "sim_hash": sim_k,
+            "payout_account_hash": pay_k,
+            "ifsc": shared_ifsc,
+            "amount": rng.choice([5000, 10000, 15000, 20000]),
+            "channel": "android",
+            "ring_key": ring_key,
+            "attack_family": "multi_hop_chain",
         })
     return rows
 
@@ -262,51 +300,93 @@ ATTACK_BUILDERS = [
     ("mule_payout_funnel", generate_mule_payout_funnel_ring),
     ("synthetic_identity_jitter", generate_synthetic_identity_jitter_ring),
     ("coordinated_velocity_burst", generate_coordinated_velocity_burst_ring),
+    ("multi_hop_chain", generate_multi_hop_chain_ring),
 ]
 
 
-def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int = 5, include_kiosk: bool = False):
+def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int = 8, include_kiosk: bool = True):
     rng = random.Random(seed)
     records = []
 
-    # 1. Inject 4 distinct attack families (5 rings each = 20 rings, ~300 total ring apps = 6.0%)
+    # 1. Inject 40 rings across 5 attack families (8 rings each, sizes 3-12, ~250 fraud rows = ~5%)
     ring_idx = 1
+    target_sizes = [3, 4, 5, 5, 6, 7, 8, 11]  # sums to 49 per family * 5 = 245..255 with jitter
     for fam_name, builder in ATTACK_BUILDERS:
-        for _ in range(rings_per_family):
-            size = rng.randint(11, 18)
+        fam_sizes = list(target_sizes)
+        rng.shuffle(fam_sizes)
+        for base_sz in fam_sizes:
+            size = max(3, min(12, base_sz + rng.choice([0, 0, 1, -1]) if base_sz > 3 else base_sz))
             ring_key = f"R{ring_idx:03d}"
             ring_idx += 1
             records.extend(builder(rng, ring_key, size))
 
-    # 2. Inject benign "hard negatives" (legitimate size-2 household device shares + common-name clusters)
-    for _ in range(18):
+    # 2. Inject ~420 benign "hard negatives" across 4 realistic patterns:
+    # 2a. Households sharing a device weeks apart (~75 pairs = 150 rows)
+    for _ in range(75):
         pin, bank = pick_region(rng)
         ifsc = make_ifsc(rng, bank)
         fam_dev = hex_id(rng, "d_")
-        # Two household members sharing one phone weeks apart
         r1 = make_legitimate_app(rng, shared_device=fam_dev, shared_pin=pin, shared_ifsc=ifsc)
         r2 = make_legitimate_app(rng, shared_device=fam_dev, shared_pin=pin, shared_ifsc=ifsc)
         r2["ts_dt"] = min(START_DT + dt.timedelta(days=WINDOW_DAYS, hours=22), r1["ts_dt"] + dt.timedelta(days=rng.randint(10, 35)))
         records.extend([r1, r2])
 
-    # Common name + same popular branch IFSC + same PIN spaced across 90 days (benign coincidence)
-    for _ in range(4):
+    # 2b. Common names at busy PIN + branch IFSC (12 clusters * 6 = 72 rows across normal DOBs + 8 close-DOB pairs = 16 rows)
+    for _ in range(12):
         pin, bank = pick_region(rng)
         common_ifsc = make_ifsc(rng, bank)
-        common_name = rng.choice(["Rahul Sharma", "Priya Singh", "Amit Kumar", "Anjali Das"])
+        common_name = rng.choice(["Rahul Sharma", "Priya Singh", "Amit Kumar", "Anjali Das", "Pooja Verma", "Vikram Gupta"])
         for _ in range(6):
             r = make_legitimate_app(rng, shared_pin=pin, shared_ifsc=common_ifsc)
             r["name"] = common_name
             records.append(r)
-
-    if include_kiosk:
-        kiosk_dev = hex_id(rng, "d_kiosk_")
-        for k in range(24):
-            r = make_legitimate_app(rng, shared_device=kiosk_dev)
-            r["ts_dt"] = START_DT + dt.timedelta(days=k * 3 + rng.randint(0, 1), hours=rng.randint(10, 18))
-            r["channel"] = "web"
-            r["attack_family"] = "benign_kiosk"
+    for _ in range(8):
+        pin, bank = pick_region(rng)
+        common_ifsc = make_ifsc(rng, bank)
+        common_name = rng.choice(["Rahul Sharma", "Priya Singh", "Amit Kumar", "Anjali Das"])
+        base_dob = dt.date.fromisoformat(random_dob(rng, 25, 36))
+        for m in range(2):
+            r = make_legitimate_app(rng, shared_pin=pin, shared_ifsc=common_ifsc)
+            r["name"] = common_name
+            r["dob"] = (base_dob + dt.timedelta(days=m * rng.randint(3, 20))).isoformat()
             records.append(r)
+
+    # 2c. Hostel / employer PIN salary-day loan bursts at equal amounts (6 clusters * 4-5 = 27 rows + 10 pairs = 20 rows)
+    for _ in range(6):
+        pin, bank = pick_region(rng)
+        sal_ifsc = make_ifsc(rng, bank)
+        sal_amt = rng.choice([5000, 10000, 15000, 20000])
+        t_sal = START_DT + dt.timedelta(days=rng.choice([1, 2, 31, 61]), hours=rng.randint(10, 16))
+        for m in range(rng.choice([4, 5])):
+            r = make_legitimate_app(rng, shared_pin=pin, shared_ifsc=sal_ifsc)
+            r["ts_dt"] = t_sal + dt.timedelta(minutes=m * rng.randint(10, 22), seconds=rng.randint(0, 59))
+            r["amount"] = sal_amt
+            records.append(r)
+    for _ in range(10):
+        pin, bank = pick_region(rng)
+        sal_ifsc = make_ifsc(rng, bank)
+        sal_amt = rng.choice([5000, 10000, 15000])
+        t_sal = START_DT + dt.timedelta(days=rng.choice([1, 31, 61]), hours=rng.randint(10, 16))
+        for m in range(2):
+            r = make_legitimate_app(rng, shared_pin=pin, shared_ifsc=sal_ifsc)
+            r["ts_dt"] = t_sal + dt.timedelta(minutes=m * rng.randint(15, 60))
+            r["amount"] = sal_amt
+            records.append(r)
+
+    # 2d. Benign CSC / local agent kiosks (sizes 14-28 across local Tier 2-4 PIN + 1 small 9-user shop = 139 rows)
+    if include_kiosk:
+        for ksz in (28, 25, 22, 20, 18, 16, 9):
+            kiosk_dev = hex_id(rng, "d_kiosk_")
+            k_pin, _ = pick_region(rng)
+            span_d = rng.randint(24, 60)
+            base_d = rng.randint(0, max(0, WINDOW_DAYS - span_d - 1))
+            for k in range(ksz):
+                day_off = base_d + int((k * span_d) / max(1, ksz - 1))
+                r = make_legitimate_app(rng, shared_device=kiosk_dev, shared_pin=k_pin)
+                r["ts_dt"] = START_DT + dt.timedelta(days=day_off, hours=rng.randint(9, 19), minutes=rng.randint(0, 59))
+                r["channel"] = "web"
+                r["attack_family"] = "benign_kiosk"
+                records.append(r)
 
     # 3. Fill remaining rows up to exact total_rows (5,000) with legitimate background borrowers
     remaining = total_rows - len(records)
@@ -315,7 +395,7 @@ def build_dataset(seed: int = 42, total_rows: int = 5000, rings_per_family: int 
     for _ in range(remaining):
         records.append(make_legitimate_app(rng))
 
-    # 4. Shuffle deterministically and assign clean sequential application_ids
+    # 4. Shuffle deterministically and assign clean sequential application_ids (zero label clues)
     rng.shuffle(records)
     for idx, rec in enumerate(records, start=1):
         rec["application_id"] = f"A{idx:05d}"
@@ -361,10 +441,10 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out-dir", default="testcases")
     ap.add_argument("--meta-out", default="dev/attack_families.csv")
-    ap.add_argument("--include-kiosk", action="store_true", help="Inject a benign CSC kiosk device hard negative")
+    ap.add_argument("--no-kiosk", action="store_true", help="Omit benign CSC kiosk hard negatives")
     args = ap.parse_args()
 
-    records = build_dataset(seed=args.seed, include_kiosk=args.include_kiosk)
+    records = build_dataset(seed=args.seed, include_kiosk=not args.no_kiosk)
     total, ring_count = write_outputs(records, args.out_dir, args.meta_out)
     pct = 100.0 * ring_count / total
     print(f"Generated {total} applications ({ring_count} ring members = {pct:.2f}%) in {args.out_dir}/")
