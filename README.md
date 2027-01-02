@@ -50,7 +50,8 @@ A pre-disbursal, compliant loan fraud-ring detector using strictly the 11 publis
 
 ## Verified Results (`testcases/applications.csv`, 5,000 rows, commit `46db658`)
 
-- **Latency:** ~439 ms total (~0.088 ms/application) on CPU.
+- **Latency Budget:** `< 5.0 s` for 5,000 rows on CPU; observed ~439 ms total (~0.088 ms/application).
+- **Ingest ID Policy:** Every unique non-empty/non-sentinel `application_id` appears once in `scores.csv` (even when other fields are malformed); empty/sentinel or duplicate `application_id` rows are skipped/deduplicated canonically (verify against launch-day starter checker if provided).
 - **Detection:** `20/20` rings matched (1-to-1 greedy), `Ring-P = 1.000`, `Ring-R = 1.000`, `Ring-F1 = 1.000`, `MeanJaccard = 1.000`, `Recall@2%FPR = 1.0000`, `ROC-AUC = 1.0000`, `PR-AUC = 1.0000`.
 - **Explainer Badges:** `20/20` exact pattern classifications (`5` each: `Mule Payout Funnel`, `SIM-Box / Device Farm`, `Synthetic Identity / Name-DOB Jitter`, `Coordinated Velocity Burst`).
 - **Leave-One-Family-Out (`--retrain-lofo`):** `5/5` (`recall = 1.000`, `j = 1.000`, `Recall@2%FPR = 1.0000`) per held-out target family.

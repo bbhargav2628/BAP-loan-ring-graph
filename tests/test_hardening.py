@@ -227,6 +227,34 @@ class TestAuditHardening(unittest.TestCase):
         self.assertNotIn('oninput="renderList()"', ui_app.HTML_PAGE)
         self.assertIn("Math.max(640, apps.length * 46", ui_app.HTML_PAGE)
 
+    def test_scores_csv_preserves_every_unique_app_id_with_bad_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            in_csv = os.path.join(td, "apps.csv")
+            out_csv = os.path.join(td, "scores.csv")
+            with open(in_csv, "w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(pipeline_run.REQUIRED_COLS)
+                w.writerow(["APP_BAD_1", "not-a-ts", "Aarav", "bad-dob", "000000", "null", "NA", "-", "BADIFSC", "-500", "sms"])
+                w.writerow(["APP_BAD_2", "2026-10-01T10:00:00Z", "Priya", "1995-05-05", "560001.0", "d_1", "s_1", "p_1", "HDFC0001234", "NaN", "web"])
+                w.writerow(["APP_GOOD_3", "2026-10-01T11:00:00+05:30", "Rohan", "1991-02-03", "560001", "d_2", "s_2", "p_2", "SBIN0001234", "10000", "android"])
+            old_argv = sys.argv
+            try:
+                sys.argv = ["run.py", "--input", in_csv, "--output", out_csv, "--model-dir", os.path.join(ROOT_DIR, "models")]
+                pipeline_run.main()
+            finally:
+                sys.argv = old_argv
+
+            with open(out_csv, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                self.assertEqual(reader.fieldnames, ["application_id", "fraud_score", "ring_id"])
+                out_rows = list(reader)
+            out_ids = [r["application_id"] for r in out_rows]
+            self.assertEqual(sorted(out_ids), ["APP_BAD_1", "APP_BAD_2", "APP_GOOD_3"])
+            self.assertEqual(len(out_ids), len(set(out_ids)))
+            for r in out_rows:
+                sc = float(r["fraud_score"])
+                self.assertTrue(math.isfinite(sc) and 0.0 <= sc <= 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
