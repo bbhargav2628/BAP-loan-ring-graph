@@ -159,6 +159,57 @@ class TestNode11Pruning(unittest.TestCase):
         _, elapsed_ms = fx.assert_latency_under(clustering.prune_identity_graph, 500.0, apps, {})
         print(f"Node 11 5k scale test passed in {elapsed_ms:.2f} ms")
 
+    def test_single_pin_local_cafe_pruned_but_scattered_pin_farm_kept(self):
+        # Local 1-PIN cafe (30 unrelated users over 60d, dispersed DOBs) -> PRUNED
+        cafe = [
+            fx._make_app(
+                k, f"CAFE_{k:02d}",
+                device_id="d_local_cafe",
+                pin_code="560001",
+                dob_days=fx._BASE_DOB + k * 240,
+                ts_min=fx._BASE_MIN + k * 2 * 1440,
+            )
+            for k in range(30)
+        ]
+        pruned_cafe = clustering.prune_identity_graph(cafe, {})
+        self.assertIn("d_local_cafe", pruned_cafe.kiosk_devices)
+        self.assertEqual(len(pruned_cafe.components), 30)
+
+        # Pan-India scattered-PIN 1-device farm (25 apps over 60d) -> NOT pruned
+        pan_pins = ["110001", "201301", "302001", "400001", "500001", "560001", "600001", "700001", "781001", "800001"]
+        farm = [
+            fx._make_app(
+                k, f"FARM_{k:02d}",
+                device_id="d_pan_farm",
+                pin_code=pan_pins[k % len(pan_pins)],
+                dob_days=fx._BASE_DOB + k * 240,
+                ts_min=fx._BASE_MIN + k * 2 * 1440,
+            )
+            for k in range(25)
+        ]
+        pruned_farm = clustering.prune_identity_graph(farm, {})
+        self.assertNotIn("d_pan_farm", pruned_farm.kiosk_devices)
+        self.assertEqual(len(pruned_farm.components), 1)
+        self.assertEqual(len(pruned_farm.components[0]), 25)
+
+    def test_same_pin_slow_drip_synthetic_id_ring_not_pruned_as_kiosk(self):
+        # 15 apps on 1 device, same PIN, 45d span, unique payouts, but mutated names & tight DOBs
+        names = ["aarav sharma", "arav sharma", "aarav sarma", "arav sarma", "aarab sharma"]
+        ring = [
+            fx._make_app(
+                k, f"SYN_{k:02d}",
+                device_id="d_syn_drip",
+                pin_code="560001",
+                name_clean=names[k % len(names)],
+                dob_days=fx._BASE_DOB + (k % 15) * 2,
+                ts_min=fx._BASE_MIN + k * 3 * 1440,
+            )
+            for k in range(15)
+        ]
+        pruned = clustering.prune_identity_graph(ring, {})
+        self.assertNotIn("d_syn_drip", pruned.kiosk_devices)
+        self.assertEqual(len(pruned.components), 1)
+
 
 class TestNode22To23RingEmission(unittest.TestCase):
     def test_end_to_end_fixture_perfect_rings(self):

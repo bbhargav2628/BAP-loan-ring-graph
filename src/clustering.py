@@ -17,7 +17,9 @@ KIOSK_MIN_SPAN_DAYS = 14.0
 KIOSK_MAX_24H_SHARE = 0.25
 KIOSK_MIN_UNIQUE_PAYOUT_RATIO = 0.85
 KIOSK_MIN_UNIQUE_IDENTITY_RATIO = 0.85
-KIOSK_MAX_GEO_DOMINANCE = 0.35
+KIOSK_MIN_PIN3_DOMINANCE = 0.60
+KIOSK_MAX_DOB_CLUSTER_SHARE = 0.40
+KIOSK_MIN_UNIQUE_PHONETIC_RATIO = 0.70
 
 SOFT_MIN_WEIGHT = 0.55
 SOFT_STRONG_BRIDGE_WEIGHT = 0.75
@@ -90,19 +92,52 @@ def _edge_weight(edge: Any, default: float = math.nan) -> float:
     return w if math.isfinite(w) else default
 
 
-def _max_24h_count(sorted_ts_mins: list[float]) -> int:
-    """Sliding 24-hour (1440-min) peak count on sorted timestamps."""
-    if not sorted_ts_mins:
+def _max_window_count(sorted_vals: list[float], window: float) -> int:
+    """Sliding-window peak count on sorted finite values."""
+    if not sorted_vals:
         return 0
     best = 1
     left = 0
-    for right in range(len(sorted_ts_mins)):
-        while sorted_ts_mins[right] - sorted_ts_mins[left] > 1440.0:
+    for right in range(len(sorted_vals)):
+        while sorted_vals[right] - sorted_vals[left] > window:
             left += 1
         cur = right - left + 1
         if cur > best:
             best = cur
     return best
+
+
+def _max_24h_count(sorted_ts_mins: list[float]) -> int:
+    """Sliding 24-hour (1440-min) peak count on sorted timestamps."""
+    return _max_window_count(sorted_ts_mins, 1440.0)
+
+
+def _simple_phonetic_key(name_clean: str) -> str:
+    """Lightweight phonetic signature preserving numeric tokens (no circular ER import)."""
+    if not name_clean:
+        return ""
+    tokens: list[str] = []
+    for tok in name_clean.lower().split():
+        if any(ch.isdigit() for ch in tok):
+            tokens.append(tok)
+            continue
+        s = tok.replace("q", "k")
+        for src, dst in (
+            ("sh", "s"), ("ch", "c"), ("ph", "f"), ("gh", "g"), ("kh", "k"),
+            ("th", "t"), ("dh", "d"), ("bh", "b"), ("jh", "j"),
+            ("aa", "a"), ("ee", "i"), ("oo", "u"),
+            ("v", "b"), ("w", "b"), ("z", "j"), ("y", "i"),
+        ):
+            s = s.replace(src, dst)
+        dedup: list[str] = []
+        for ch in s:
+            if not dedup or dedup[-1] != ch:
+                dedup.append(ch)
+        if len(dedup) <= 2:
+            tokens.append("".join(dedup))
+        else:
+            tokens.append(dedup[0] + "".join(c for c in dedup[1:] if c not in "aeiou"))
+    return " ".join(sorted(t for t in tokens if t))
 
 
 def _dominant_share(values: list[str | None]) -> float:
@@ -114,11 +149,13 @@ def _dominant_share(values: list[str | None]) -> float:
 
 
 def is_benign_kiosk_device_bucket(apps: list[Any], idxs: list[int]) -> bool:
-    """Return True only when a large device_id bucket looks like a shared kiosk.
+    """Return True only when a large device_id bucket looks like a local shared kiosk/cafe.
 
     Never applied to payout_account_hash (a mule payout reused weeks apart is
     still fraud). Requires long span, high time-entropy (no 24h spike), high
-    payout/identity diversity, and low PIN/IFSC concentration.
+    payout/identity/phonetic diversity, dispersed DOBs (rejecting same-PIN
+    synthetic-ID jitter rings), and local postal-district (PIN-3) concentration
+    (rejecting remote pan-India scattered-PIN device farms).
     """
     k = len(idxs)
     if k < KIOSK_MIN_SIZE:
@@ -127,7 +164,9 @@ def is_benign_kiosk_device_bucket(apps: list[Any], idxs: list[int]) -> bool:
     ts_vals = sorted(
         float(apps[i].ts_min)
         for i in idxs
-        if apps[i].ts_min is not None and math.isfinite(float(apps[i].ts_min))
+        if apps[i].ts_min is not None
+        and not isinstance(apps[i].ts_min, bool)
+        and math.isfinite(float(apps[i].ts_min))
     )
     if len(ts_vals) < 2:
         return False
@@ -151,9 +190,27 @@ def is_benign_kiosk_device_bucket(apps: list[Any], idxs: list[int]) -> bool:
     if not identities or (len(set(identities)) / k) < KIOSK_MIN_UNIQUE_IDENTITY_RATIO:
         return False
 
-    pin_dom = _dominant_share([apps[i].pin_code for i in idxs])
-    ifsc_dom = _dominant_share([apps[i].ifsc for i in idxs])
-    if pin_dom > KIOSK_MAX_GEO_DOMINANCE or ifsc_dom > KIOSK_MAX_GEO_DOMINANCE:
+    # Local physical cafe/CSC kiosk must serve one postal sorting zone (PIN[:3]), not pan-India PINs.
+    pin3_vals = [
+        apps[i].pin_code[:3] if (apps[i].pin_code and len(apps[i].pin_code) >= 3) else None
+        for i in idxs
+    ]
+    pin3_dom = _dominant_share(pin3_vals)
+    if pin3_dom < KIOSK_MIN_PIN3_DOMINANCE:
+        return False
+
+    # Reject same-PIN slow-drip synthetic-ID rings (tight DOB cluster or phonetic name mutations).
+    dob_vals = sorted(
+        float(apps[i].dob_days)
+        for i in idxs
+        if apps[i].dob_days is not None and not isinstance(apps[i].dob_days, bool)
+    )
+    if len(dob_vals) >= 4:
+        if (_max_window_count(dob_vals, 90.0) / len(dob_vals)) >= KIOSK_MAX_DOB_CLUSTER_SHARE:
+            return False
+
+    phon_names = [_simple_phonetic_key(apps[i].name_clean) for i in idxs if apps[i].name_clean]
+    if len(phon_names) >= 4 and (len(set(phon_names)) / len(phon_names)) < KIOSK_MIN_UNIQUE_PHONETIC_RATIO:
         return False
 
     return True

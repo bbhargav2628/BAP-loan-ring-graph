@@ -147,6 +147,54 @@ class TestScorer(unittest.TestCase):
         fx.assert_tie_free(scores, min_unique_ratio=1.0)
         print(f"Scorer 5k scale test passed (100% unique) in {elapsed_ms:.2f} ms")
 
+    def test_payout_pair_outranks_calm_five_person_family_device(self):
+        # S3: 5-person honest family sharing 1 phone 14 days apart, same PIN, unique payouts/names
+        apps = [
+            fx._make_app(
+                k, f"FAM_{k}",
+                device_id="d_family5",
+                pin_code="560001",
+                name_clean=f"member{k} sharma",
+                ts_min=fx._BASE_MIN + k * 14 * 1440,
+            )
+            for k in range(5)
+        ]
+        # S4: 2 unrelated applicants sharing 1 payout_account_hash across different devices & PINs
+        apps.append(
+            fx._make_app(5, "MULE_A", payout_account_hash="p_mule_pair", pin_code="400001", name_clean="ravi verma")
+        )
+        apps.append(
+            fx._make_app(6, "MULE_B", payout_account_hash="p_mule_pair", pin_code="700001", name_clean="neha gupta")
+        )
+        pruned = clustering.prune_identity_graph(apps, {})
+        gf = graph_features.extract_graph_features(apps, pruned)
+        scores = scorer.predict_fraud_scores([a.application_id for a in apps], gf, None, "nonexistent_models")
+        by_id = dict(zip([a.application_id for a in apps], scores))
+
+        # Payout pair must decisively outrank calm 5-person family phone share
+        self.assertGreater(by_id["MULE_A"], by_id["FAM_0"] + 0.25)
+        self.assertGreater(by_id["MULE_B"], by_id["FAM_0"] + 0.25)
+        # Calm family must NOT be emitted as a ring (even with model OFF)
+        ring_ids, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(summaries, [])
+        self.assertTrue(all(r == "" for r in ring_ids))
+
+    def test_uncorroborated_salary_day_burst_not_emitted_as_ring(self):
+        # S7: 12 unrelated borrowers, same PIN/IFSC/amount within 1h, zero shared hard IDs or name/DOB links
+        apps = [
+            fx._make_app(k, f"SAL_{k:02d}", pin_code="560001", ifsc="HDFC0001234", amount=20000.0, ts_min=fx._BASE_MIN + k * 5)
+            for k in range(12)
+        ]
+        edges = {
+            (i, j): fx.MockEdge(u=i, v=j, soft_types={"burst"}, weight=0.78)
+            for i in range(12) for j in range(i + 1, 12)
+        }
+        pruned = clustering.prune_identity_graph(apps, edges)
+        gf = graph_features.extract_graph_features(apps, pruned)
+        scores = scorer.predict_fraud_scores([a.application_id for a in apps], gf, None, "nonexistent_models")
+        _, summaries = clustering.extract_rings(apps, pruned, scores)
+        self.assertEqual(summaries, [])
+
 
 if __name__ == "__main__":
     unittest.main()

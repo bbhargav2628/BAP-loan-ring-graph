@@ -79,8 +79,11 @@ def fuse_features(
 def compute_unsupervised_score(gf: dict[str, float], n_apps: int) -> float:
     """Absolute, domain-anchored graph anomaly score in [0, 1].
 
-    Avoids per-dataset percentile ranking so sparse zeros never distort the tail
-    and all-benign datasets stay naturally near zero.
+    Ranks evidence by fraud specificity rather than raw bucket size:
+      1. Shared payout account across unrelated names/devices (even size-2 pairs).
+      2. Corroborated shared device (burst timing, scattered PINs, identity reuse, or payout bridge).
+      3. Corroborated soft cliques (name+dob+pin or hard-bridged bursts) over pure circumstantial bursts.
+      4. Calm single-PIN shared phones (households / families) stay damped near zero.
     """
     comp_size = _finite(gf.get("comp_size", 1.0), 1.0)
     hard_types = _finite(gf.get("active_hard_types_count", 0.0), 0.0)
@@ -90,43 +93,124 @@ def compute_unsupervised_score(gf: dict[str, float], n_apps: int) -> float:
     soft_density = _finite(gf.get("comp_soft_density", 0.0), 0.0)
     soft_cc = _finite(gf.get("soft_clustering_coeff", 0.0), 0.0)
     soft_w_max = _finite(gf.get("soft_weight_max", 0.0), 0.0)
+    comp_hard_ratio = _finite(gf.get("comp_hard_app_ratio", 0.0), 0.0)
 
     size_sig = _log_norm(max(0.0, comp_size - 1.0), cap=12.0)
-    types_sig = min(1.0, max(0.0, hard_types) / 3.0)
-    bucket_sig = _log_norm(hard_bucket_sum, cap=15.0)
-    fan_sig = max(
-        _log_norm(max(0.0, _finite(gf.get("device_unique_sims", 0.0), 0.0) - 1.0), cap=10.0),
-        _log_norm(max(0.0, _finite(gf.get("device_unique_payouts", 0.0), 0.0) - 1.0), cap=6.0),
-        _log_norm(max(0.0, _finite(gf.get("payout_unique_devices", 0.0), 0.0) - 1.0), cap=10.0),
-        _log_norm(max(0.0, _finite(gf.get("sim_unique_devices", 0.0), 0.0) - 1.0), cap=6.0),
-    )
-    pair_sig = _log_norm(max(0.0, pair_overlap - 1.0), cap=6.0)
 
-    # Hard channel strictly sums to 1.0 (zero when no active hard links exist).
-    if hard_types > 0.0:
-        s_hard = (
-            0.20 * size_sig
-            + 0.22 * types_sig
-            + 0.16 * bucket_sig
-            + 0.26 * fan_sig
-            + 0.16 * pair_sig
+    dev_sz = _finite(gf.get("active_device_bucket_size", 1.0), 1.0)
+    sim_sz = _finite(gf.get("active_sim_bucket_size", 1.0), 1.0)
+    pay_sz = _finite(gf.get("active_payout_bucket_size", gf.get("raw_payout_bucket_size", 1.0)), 1.0)
+    # Backward-compatible fallback for minimal synthetic feature dicts without active_*_bucket_size.
+    if hard_types > 0.0 and dev_sz <= 1.0 and sim_sz <= 1.0 and pay_sz <= 1.0:
+        dev_sz = 1.0 + max(0.0, hard_bucket_sum)
+
+    # 1. Shared payout account channel (highest evidence; never damped as a household share).
+    if pay_sz >= 2.0:
+        p_devs = _finite(gf.get("payout_unique_devices", 1.0), 1.0)
+        p_names = _finite(gf.get("payout_unique_names", p_devs), p_devs)
+        p_pins = _finite(gf.get("payout_unique_pins", 1.0), 1.0)
+        unrelated_bonus = (
+            0.24 if (p_names >= 2.0 and p_devs >= 2.0) else (0.14 if (p_names >= 2.0 or p_devs >= 2.0) else 0.0)
         )
+        s_payout = min(
+            0.85,
+            unrelated_bonus
+            + 0.26 * _log_norm(max(0.0, pay_sz - 1.0), cap=10.0)
+            + 0.18 * _log_norm(max(0.0, p_devs - 1.0), cap=8.0)
+            + 0.14 * _log_norm(max(0.0, p_names - 1.0), cap=6.0)
+            + 0.10 * _log_norm(max(0.0, p_pins - 1.0), cap=6.0),
+        )
+    else:
+        s_payout = 0.0
+
+    # 2. Shared SIM channel.
+    if sim_sz >= 2.0:
+        s_devs = _finite(gf.get("sim_unique_devices", 1.0), 1.0)
+        s_pays = _finite(gf.get("sim_unique_payouts", 1.0), 1.0)
+        s_sim = min(
+            0.70,
+            0.30 * _log_norm(max(0.0, sim_sz - 1.0), cap=10.0)
+            + 0.25 * _log_norm(max(0.0, s_devs - 1.0), cap=6.0)
+            + 0.15 * _log_norm(max(0.0, s_pays - 1.0), cap=6.0),
+        )
+    else:
+        s_sim = 0.0
+
+    # 3. Shared device channel (weak unless backed by burst, geo-scatter, identity reuse, or payout bridge).
+    if dev_sz >= 2.0:
+        d_sims = _finite(gf.get("device_unique_sims", 1.0), 1.0)
+        d_names = _finite(gf.get("device_unique_names", dev_sz), dev_sz)
+        d_pins = _finite(gf.get("device_unique_pins", 1.0), 1.0)
+        d_pin3 = _finite(gf.get("device_unique_pin3", 1.0), 1.0)
+        d_peak24 = _finite(gf.get("device_peak_24h_count", 1.0), 1.0)
+        d_span_days = _finite(gf.get("device_span_days", 0.0), 0.0)
+
+        if "device_peak_24h_count" not in gf:
+            dev_corrob = 1.0
+        else:
+            if d_peak24 >= 3.0:
+                burst_corrob = _log_norm(max(0.0, d_peak24 - 1.0), cap=6.0)
+            elif d_peak24 >= 2.0 and d_span_days <= 2.0:
+                burst_corrob = 0.40
+            else:
+                burst_corrob = 0.0
+            geo_corrob = max(
+                _log_norm(max(0.0, d_pin3 - 2.0), cap=5.0),
+                _log_norm(max(0.0, d_pins - 2.0), cap=8.0),
+            )
+            id_corrob = 0.55 if (dev_sz >= 3.0 and (d_names / dev_sz) <= 0.65) else 0.0
+            if d_peak24 >= 2.0 or d_span_days > 0.0:
+                dev_rate = (dev_sz - 1.0) / max(1.0, d_span_days)
+                rate_corrob = _log_norm(max(0.0, dev_rate - 0.35), cap=2.5)
+            else:
+                rate_corrob = 0.0
+            comp_u_pay = _finite(gf.get("comp_unique_payouts", comp_size), comp_size)
+            anchor_corrob = 0.55 if (hard_types >= 2.0 or (comp_size >= 3.0 and comp_u_pay < comp_size)) else 0.0
+            dev_corrob = max(burst_corrob, geo_corrob, id_corrob, rate_corrob, anchor_corrob)
+
+        dev_scale = (
+            0.50 * _log_norm(max(0.0, dev_sz - 1.0), cap=12.0)
+            + 0.30 * _log_norm(max(0.0, d_sims - 1.0), cap=10.0)
+            + 0.20 * size_sig
+        )
+        s_device = dev_scale * (0.18 + 0.57 * min(1.0, max(0.0, dev_corrob)))
+    else:
+        s_device = 0.0
+
+    # 4. Multi-anchor / pair-overlap synergy bonus.
+    if hard_types > 0.0:
+        s_multi = min(
+            0.60,
+            0.22 * _log_norm(max(0.0, pair_overlap - 1.0), cap=6.0)
+            + (0.18 if hard_types >= 2.0 else 0.0)
+            + (0.12 if hard_types >= 3.0 else 0.0),
+        )
+        s_hard = 1.0 - (1.0 - s_payout) * (1.0 - s_sim) * (1.0 - s_device) * (1.0 - s_multi)
     else:
         s_hard = 0.0
 
     # Multiplicative soft channel scaled by edge weight and component size to avoid size-3 inflation.
+    # Pure circumstantial burst cliques (zero hard links AND zero name+dob+pin matches) are discounted
+    # so salary-day / busy-branch spikes do not auto-emit fraud rings.
     if soft_deg >= 1.0 and comp_size >= 3.0:
         w_factor = min(1.0, max(0.0, soft_w_max) / 1.2)
         cohesion = 0.60 * min(1.0, max(0.0, soft_density)) + 0.40 * min(1.0, max(0.0, soft_cc))
         s_soft = w_factor * size_sig * cohesion
+        if (
+            "comp_has_identity_soft" in gf
+            and hard_types <= 0.0
+            and comp_hard_ratio <= 0.0
+            and _finite(gf.get("comp_has_identity_soft", 0.0), 0.0) <= 0.0
+        ):
+            s_soft *= 0.55
     else:
         s_soft = 0.0
 
     # Two-channel noisy-OR keeps combined hard+soft rings smooth without hard 1.0 clamping.
     score = 1.0 - (1.0 - s_hard) * (1.0 - SOFT_GAMMA * s_soft)
 
-    # Gentle dampening for isolated size-2 household-style single-anchor shares.
-    if comp_size == 2.0 and hard_types <= 1.0 and s_soft == 0.0:
+    # Dampen isolated size-2 household device/SIM shares ONLY (never shared payout accounts).
+    if comp_size == 2.0 and pay_sz < 2.0 and hard_types <= 1.0 and s_soft == 0.0:
         score *= 0.55
 
     if score <= 0.0:

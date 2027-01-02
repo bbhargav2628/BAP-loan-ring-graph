@@ -187,13 +187,14 @@ def run_stress_suite(model_dir: str) -> dict[str, bool]:
         _, metrics = pipeline_run.run_pipeline(loaded, model_dir)
         results["sentinel_zero_false_merges"] = (metrics["rings"] == 0)
 
-    # 6. Benign mega-kiosk device (30 unrelated borrowers over 30 days)
+    # 6. Benign 1-PIN local CSC/cyber-cafe kiosk (30 unrelated walk-in borrowers over 60 days)
     kiosk_rows = [
         _make_benign_row(
             rng,
             i,
             device_id="d_csc_kiosk_stress",
-            ts=(dt.datetime(2026, 9, 1, 10, 0, 0) + dt.timedelta(days=i)).strftime("%Y-%m-%dT%H:%M:%S"),
+            pin_code="560001",
+            ts=(dt.datetime(2026, 9, 1, 10, 0, 0) + dt.timedelta(days=2 * i)).strftime("%Y-%m-%dT%H:%M:%S"),
         )
         for i in range(30)
     ]
@@ -203,6 +204,25 @@ def run_stress_suite(model_dir: str) -> dict[str, bool]:
         loaded, _ = pipeline_run.load_applications(p)
         _, metrics = pipeline_run.run_pipeline(loaded, model_dir)
         results["kiosk_hub_pruned_cleanly"] = (metrics["kiosk_devices"] >= 1 and metrics["rings"] == 0)
+
+    # 6b. Scattered-PIN single-device farm (25 apps over 60d across pan-India PINs) must NOT be pruned
+    farm_rows = [
+        _make_benign_row(
+            rng,
+            i,
+            device_id="d_remote_farm_stress",
+            ts=(dt.datetime(2026, 9, 1, 11, 0, 0) + dt.timedelta(days=2 * i)).strftime("%Y-%m-%dT%H:%M:%S"),
+        )
+        for i in range(25)
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "farm.csv")
+        _write_csv(p, farm_rows)
+        loaded, _ = pipeline_run.load_applications(p)
+        _, metrics = pipeline_run.run_pipeline(loaded, model_dir)
+        results["scattered_pin_device_farm_not_pruned"] = (
+            metrics["kiosk_devices"] == 0 and metrics["rings"] == 1
+        )
 
     # 7. Malformed PIN/IFSC/amount/NaN + empty & 1-row CSV resilience
     malformed_rows = [
