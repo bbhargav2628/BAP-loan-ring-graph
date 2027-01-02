@@ -43,6 +43,8 @@ TIGHT_BURST_MIN = 30.0
 MAX_BUCKET_FANOUT = 25
 MAX_BURST_NEIGHBORS = 12
 MAX_DOB_WINDOW_CHECKS = 200
+CROSS_PIN_MIN_IDF = 2.5
+CROSS_PIN_WEIGHT = 0.65
 
 
 @dataclass
@@ -384,6 +386,8 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
     ts_mins: list[float | None] = []
 
     pin_buckets: dict[str, list[int]] = defaultdict(list)
+    dob_buckets: dict[int, list[int]] = defaultdict(list)
+    name_dob_counts: dict[tuple[str, int], int] = defaultdict(int)
     burst_buckets: dict[tuple[str, str, int], list[int]] = defaultdict(list)
 
     for idx, app in enumerate(apps):
@@ -424,6 +428,10 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
 
         if pin and nc and dob_days is not None:
             pin_buckets[pin].append(idx)
+
+        if nc and dob_days is not None:
+            dob_buckets[dob_days].append(idx)
+            name_dob_counts[(nc, dob_days)] += 1
 
         if pin and ifsc and amt is not None and ts_min is not None:
             amt_band = int(round(amt / 1000.0))
@@ -471,6 +479,48 @@ def build_soft_edges(apps: list[Any]) -> dict[tuple[int, int], EdgeData]:
                 matches_added += 1
                 if matches_added >= MAX_BUCKET_FANOUT:
                     break
+
+    # 1b. Cross-PIN exact DOB + equal phonetic name (rare identities only: IDF >= 2.5)
+    for dob_val in sorted(dob_buckets):
+        members = dob_buckets[dob_val]
+        if len(members) < 2:
+            continue
+        phon_groups: dict[str, list[int]] = defaultdict(list)
+        for idx in members:
+            pk = phons[idx]
+            if pk:
+                phon_groups[pk].append(idx)
+        for pk in sorted(phon_groups):
+            grp = phon_groups[pk]
+            if len(grp) < 2:
+                continue
+            grp.sort(key=lambda i: (app_ids[i], i))
+            if len(grp) > MAX_BUCKET_FANOUT:
+                continue
+            for pos_i in range(len(grp)):
+                u = grp[pos_i]
+                nd_cnt_u = name_dob_counts.get((names[u], dob_val), 1)
+                idf_u = math.log((n + 1.0) / (nd_cnt_u + 1.0)) + 1.0
+                if idf_u < CROSS_PIN_MIN_IDF:
+                    continue
+                for pos_j in range(pos_i + 1, len(grp)):
+                    v = grp[pos_j]
+                    if pins[u] and pins[v] and pins[u] == pins[v]:
+                        continue
+                    if (u, v) in edges or (v, u) in edges:
+                        continue
+                    nd_cnt_v = name_dob_counts.get((names[v], dob_val), 1)
+                    idf_v = math.log((n + 1.0) / (nd_cnt_v + 1.0)) + 1.0
+                    if min(idf_u, idf_v) < CROSS_PIN_MIN_IDF:
+                        continue
+                    _add_edge(
+                        edges,
+                        u,
+                        v,
+                        soft_type="name_dob_pin",
+                        weight=CROSS_PIN_WEIGHT,
+                        reason="soft_cross_pin_name_dob",
+                    )
 
     # 2. Coordinated velocity burst edges: same PIN + IFSC + amount band within 120 min
     for bkey in sorted(burst_buckets):
