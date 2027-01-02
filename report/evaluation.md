@@ -11,6 +11,10 @@
 - **Strictly causal (past-only) features (`src/temporal_features.py`):** All rolling velocity windows (`15m`, `1h`, `6h`, `24h`) and previous-gap scores strictly enforce `ts_j <= ts_i`. Raw population-density features (`pin_vel_*`, `ifsc_vel_*`, `pin_gap_burst`, `ifsc_gap_burst`) are **excluded from GBDT splits** so dense city datasets never inflate isolated borrowers.
 - **Batch-window graph context (`run.py`):** In the competition's offline 90-day CSV scoring mode, entity buckets (`device_id`, `sim_hash`, `payout_account_hash`), kiosk pruning checks, component topology, and dataset IDF tie-breakers are computed over the full submitted batch.
 - **Production pre-disbursal implication:** In live online disbursal, only applications up to `ts_i` exist in the graph, so the first 1–2 applications of a brand-new ring will score lower until corroborating applications arrive (mitigated via a short pre-disbursal hold window or streaming graph re-evaluation before payout release).
+- **Measured past-only replay (`src/replay_eval.py`, 15-day checkpoints `15, 30, 45, 60, 75, 90`):**
+  - Batch (full 90d): `R@2%FPR = 0.9185`, `ROC-AUC = 0.9568`, `PR-AUC = 0.9281`
+  - Past-only Replay (`ts <= cutoff`): `R@2%FPR = 0.9148`, `ROC-AUC = 0.9547`, `PR-AUC = 0.9226` (**`-0.0037`** delta)
+  - Score shifts `> 0.10`: **`20 / 5,000`** (`pos = 1/270`, `neg = 19/4,730`), `mean_abs_diff = 0.0021`, `max_abs_diff = 0.9840` (early kiosk/family rows before later applications arrive).
 
 ## 3. Harder 7-Family Benchmark (`testcases/applications.csv`, 5,000 rows, 90-day window)
 
