@@ -410,6 +410,118 @@ def run_lofo_eval(
     return overall
 
 
+def _git_commit_short() -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT_DIR,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out or "UNKNOWN"
+    except Exception:
+        gh_git = os.path.join(
+            os.environ.get("LOCALAPPDATA", ""),
+            "GitHubDesktop",
+            "app-4.0.1",
+            "resources",
+            "app",
+            "git",
+            "cmd",
+            "git.exe",
+        )
+        if os.path.isfile(gh_git):
+            try:
+                out = subprocess.check_output(
+                    [gh_git, "rev-parse", "--short", "HEAD"],
+                    cwd=ROOT_DIR,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip()
+                return out or "UNKNOWN"
+            except Exception:
+                return "UNKNOWN"
+        return "UNKNOWN"
+
+
+def format_results_markdown(
+    res: dict[str, Any],
+    *,
+    input_csv: str,
+    model_dir: str,
+    dataset_seed: str = "42 (default testcases)",
+) -> str:
+    commit = _git_commit_short()
+    lines: list[str] = [
+        "# PS-02 Per-Attack-Family Evaluation Results",
+        "",
+        f"- **Commit:** `{commit}`",
+        f"- **Dataset:** `{os.path.relpath(input_csv, ROOT_DIR)}` (seed `{dataset_seed}`)",
+        f"- **Model Dir:** `{os.path.relpath(model_dir, ROOT_DIR)}` (LOFO retrain seed `{res.get('lofo_seed', 3030)}`)",
+        f"- **Full Pipeline Latency:** `{res.get('latency_ms', 0.0):.1f} ms`",
+        "",
+        "## In-Sample Results",
+        "",
+    ]
+
+    for vname in ("full", "supervised_only", "unsupervised_only"):
+        vdata = res["variants"][vname]
+        ov = vdata["overall"]
+        lines.extend(
+            [
+                f"### Variant: `{vname}`",
+                "",
+                f"Overall: matched `{ov['matched_rings']}/{ov['true_rings']}` rings "
+                f"(pred `{ov['pred_rings']}`, FP rings `{len(ov['fp_pred_rings'])}`) | "
+                f"Ring-P `{ov['ring_precision']:.3f}` | Ring-R `{ov['ring_recall']:.3f}` | "
+                f"Ring-F1 `{ov['ring_f1']:.3f}` | Recall@2%FPR `{ov['recall_at_2pct_fpr']:.4f}`",
+                "",
+                "| family | rings | rows | Recall@2%FPR | ring precision | ring recall | missed rings |",
+                "|---|---:|---:|---:|---:|---:|---|",
+            ]
+        )
+        for fam, fs in vdata["per_family"].items():
+            missed = ", ".join(fs["missed_rings"]) if fs["missed_rings"] else "None"
+            lines.append(
+                f"| `{fam}` | {fs['rings']} | {fs['rows']} | {fs['recall_at_2pct_fpr']:.4f} | "
+                f"{fs['ring_precision']:.3f} | {fs['ring_recall']:.3f} | {missed} |"
+            )
+        lines.append("")
+
+    has_heldout = any("heldout_variants" in fs for fs in res["per_family"].values())
+    if has_heldout:
+        lines.extend(
+            [
+                "## Held-Out Leave-One-Family-Out (LOFO) Results",
+                "",
+                "> **Honesty Note:** When holding out each target family, structural near-copies (`slow_drip_shared_device`, `two_phone_soft_bridged`) are also excluded from GBDT retraining (`src/train_model.py`). However, hand-written entity-resolution and clustering rules (`src/entity_resolution.py`, `src/clustering.py`) were designed with all 4 benchmark attack families known.",
+                "",
+            ]
+        )
+        for vname in ("full", "supervised_only", "unsupervised_only"):
+            lines.extend(
+                [
+                    f"### Held-Out Variant: `{vname}`",
+                    "",
+                    "| family | rings | rows | Recall@2%FPR | ring precision | ring recall | missed rings | excluded from train |",
+                    "|---|---:|---:|---:|---:|---:|---|---|",
+                ]
+            )
+            for fam, fstats in res["per_family"].items():
+                hv = fstats.get("heldout_variants", {}).get(vname)
+                if not hv:
+                    continue
+                missed = ", ".join(hv["missed_rings"]) if hv["missed_rings"] else "None"
+                excl = ", ".join(fstats.get("excluded_train_families", []))
+                lines.append(
+                    f"| `{fam}` | {hv['rings']} | {hv['rows']} | {hv['recall_at_2pct_fpr']:.4f} | "
+                    f"{hv['ring_precision']:.3f} | {hv['ring_recall']:.3f} | {missed} | `{excl}` |"
+                )
+            lines.append("")
+
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Run LOFO & Ring-Jaccard evaluation (Node 25).")
     ap.add_argument("--input", default=os.path.join(ROOT_DIR, "testcases", "applications.csv"))
@@ -422,6 +534,7 @@ def main() -> int:
         action="store_true",
         help="Retrain models excluding each attack family to measure true unseen-family generalization",
     )
+    ap.add_argument("--out", default="", help="Optional markdown report output path (e.g., report/results.md)")
     args = ap.parse_args()
 
     res = run_lofo_eval(
@@ -438,7 +551,8 @@ def main() -> int:
         f"Ring-R={res['ring_recall']:.3f} Ring-F1={res['ring_f1']:.3f} "
         f"MeanJaccard={res['mean_best_jaccard']:.3f} | "
         f"Recall@2%FPR={res['recall_at_2pct_fpr']:.4f} "
-        f"ROC-AUC={res['roc_auc']:.4f} PR-AUC={res['pr_auc']:.4f}"
+        f"ROC-AUC={res['roc_auc']:.4f} PR-AUC={res['pr_auc']:.4f} | "
+        f"Latency={res['latency_ms']:.1f}ms"
     )
     for fam, fstats in res["per_family"].items():
         line = (
@@ -460,6 +574,12 @@ def main() -> int:
         "Note: Hand-written ER and clustering rules (entity_resolution.py, clustering.py) "
         "were designed with all 4 attack families known."
     )
+    if args.out:
+        out_path = os.path.abspath(args.out)
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(format_results_markdown(res, input_csv=args.input, model_dir=args.model_dir))
+        print(f"Wrote results table to {args.out}")
     return 0
 
 
