@@ -226,6 +226,20 @@ class TestAuditHardening(unittest.TestCase):
         ui_app = _load_ui_app()
         self.assertNotIn('oninput="renderList()"', ui_app.HTML_PAGE)
         self.assertIn("Math.max(640, apps.length * 46", ui_app.HTML_PAGE)
+        self.assertIn("Entity-Resolution", ui_app.HTML_PAGE)
+        self.assertIn("sortBy", ui_app.HTML_PAGE)
+
+        # Verify P3 explainer fields: headline, recommended_action, counter_signal, strongest_entity_id
+        apps = [
+            fx._make_app(k, f"P{k:02d}", device_id=f"d_{k}", sim_hash=f"s_{k}", payout_account_hash="p_hub", name_clean=f"user{k} test")
+            for k in range(5)
+        ]
+        pruned = clustering.prune_identity_graph(apps, {})
+        dossier = explainer._build_ring_dossier("R001", list(range(5)), apps, pruned, [0.85] * 5)
+        self.assertIn("5 applications", dossier["headline"])
+        self.assertIn(dossier["recommended_action"], ("Escalate", "Hold for review"))
+        self.assertTrue(dossier["counter_signal"])
+        self.assertEqual(dossier["strongest_entity_id"], "payout:p_hub")
 
     def test_scores_csv_preserves_every_unique_app_id_with_bad_fields(self):
         with tempfile.TemporaryDirectory() as td:

@@ -115,6 +115,7 @@ def _build_ring_dossier(
     pin_counts = Counter(apps[i].pin_code for i in members if apps[i].pin_code)
     ifsc_counts = Counter(apps[i].ifsc for i in members if apps[i].ifsc)
     channels = Counter(apps[i].channel for i in members if apps[i].channel)
+    unique_names = {apps[i].name_clean for i in members if apps[i].name_clean}
 
     shared_devs = {k: c for k, c in dev_counts.items() if c >= 2}
     shared_sims = {k: c for k, c in sim_counts.items() if c >= 2}
@@ -203,6 +204,51 @@ def _build_ring_dossier(
             }
         )
 
+    # Plain-language 30-second headline, analyst suggestion, and counter-signal
+    n_names = len(unique_names)
+    n_pays = len(pay_counts)
+    n_devs = len(dev_counts)
+    n_sims = len(sim_counts)
+    if shared_pays:
+        headline = f"{size} applications, {n_names} name(s), {n_pays} payout account(s)"
+    elif shared_devs:
+        headline = f"{size} applications, {n_devs} device(s), {n_sims} SIM(s)"
+    elif shared_sims:
+        headline = f"{size} applications, {n_sims} SIM(s), {n_names} name(s)"
+    else:
+        headline = f"{size} applications, {n_names} name(s), {len(soft_links)} soft link(s)"
+
+    if (shared_pays and max_pay_c >= 3) or med_score >= 0.70 or (size >= 6 and med_score >= 0.55):
+        recommended_action = "Escalate"
+    else:
+        recommended_action = "Hold for review"
+
+    if n_names >= size and shared_devs and not shared_pays and n_pays >= size:
+        counter_signal = "Names and payout accounts all differ: could be a small shared shop or kiosk."
+    elif not (shared_devs or shared_sims or shared_pays):
+        counter_signal = "No shared device, SIM, or payout hash: linked only by soft identity or burst timing."
+    elif span_hours >= 24.0 * 14.0:
+        counter_signal = f"Spread over {span_hours / 24.0:.1f} days (slow drip rather than a short burst)."
+    elif n_pays >= size:
+        counter_signal = "Payout accounts all differ: verify device/SIM/identity overlap before blocking."
+    elif len(pin_counts) == 1:
+        counter_signal = f"Single PIN ({next(iter(pin_counts))}): check for a local hostel or employer coincidence."
+    else:
+        counter_signal = f"Crosses {len(pin_counts)} PIN(s) and {len(ifsc_counts)} IFSC(s) with limited benign overlap."
+
+    # Pick strongest shared entity node (highest shared degree; payout > device > sim on ties)
+    entity_candidates: list[tuple[int, int, str]] = []
+    for val, c in shared_pays.items():
+        entity_candidates.append((c, 3, f"payout:{val}"))
+    for val, c in shared_devs.items():
+        entity_candidates.append((c, 2, f"device:{val}"))
+    for val, c in shared_sims.items():
+        entity_candidates.append((c, 1, f"sim:{val}"))
+    strongest_entity_id = ""
+    if entity_candidates:
+        entity_candidates.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        strongest_entity_id = entity_candidates[0][2]
+
     for etype, counter_map, attr in (
         ("device", shared_devs, "device_id"),
         ("sim", shared_sims, "sim_hash"),
@@ -212,7 +258,15 @@ def _build_ring_dossier(
             eid = f"{etype}:{val}"
             if eid not in seen_entities:
                 seen_entities.add(eid)
-                nodes.append({"id": eid, "label": f"{etype.upper()}: {_short_id(val)}", "type": etype})
+                nodes.append(
+                    {
+                        "id": eid,
+                        "label": f"{etype.upper()}: {_short_id(val)}",
+                        "type": etype,
+                        "degree": counter_map[val],
+                        "is_strongest": (eid == strongest_entity_id),
+                    }
+                )
             for i in members:
                 if getattr(apps[i], attr, None) == val:
                     edges.append(
@@ -253,6 +307,10 @@ def _build_ring_dossier(
     return {
         "ring_id": ring_id,
         "pattern": pattern,
+        "headline": headline,
+        "recommended_action": recommended_action,
+        "counter_signal": counter_signal,
+        "strongest_entity_id": strongest_entity_id,
         "size": size,
         "total_amount_inr": round(total_amt, 2),
         "avg_amount_inr": round(avg_amt, 2),
@@ -265,6 +323,7 @@ def _build_ring_dossier(
         "unique_devices": len(dev_counts),
         "unique_sims": len(sim_counts),
         "unique_payouts": len(pay_counts),
+        "unique_names": n_names,
         "unique_pins": len(pin_counts),
         "channels": dict(channels),
         "top_reasons": reasons[:5],
@@ -280,7 +339,7 @@ def explain_rings(
     scores: list[float],
     ring_ids: list[str],
 ) -> list[dict[str, Any]]:
-    """Build analyst-ready ring dossiers sorted by total exposure then ring_id."""
+    """Build analyst-ready ring dossiers sorted by risk (median/max score) then exposure."""
     groups: dict[str, list[int]] = defaultdict(list)
     for i, rid in enumerate(ring_ids):
         if rid:
@@ -290,7 +349,7 @@ def explain_rings(
         _build_ring_dossier(rid, groups[rid], apps, pruned, scores)
         for rid in sorted(groups)
     ]
-    dossiers.sort(key=lambda d: (-d["total_amount_inr"], -d["median_score"], d["ring_id"]))
+    dossiers.sort(key=lambda d: (-d["median_score"], -d["max_score"], -d["total_amount_inr"], d["ring_id"]))
     return dossiers
 
 
