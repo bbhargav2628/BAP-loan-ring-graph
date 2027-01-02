@@ -1,11 +1,14 @@
-"""Causal pre-disbursal temporal, burst, and behavioral features (Nodes 16-18).
+"""Temporal, burst, and behavioral features (Nodes 16-18).
 
 Matches run.py contract:
     extract_temporal_features(apps, pruned) -> list[dict[str, float]]
 
-All velocity windows are strictly causal (ts_j <= ts_i) so future applications
-never leak into an earlier application's pre-disbursal risk score. Pure Python
-standard library, deterministic, O(N log N), and never emits NaN or inf.
+Note on causality:
+    Per-row velocity windows (pin_vel_*, ifsc_vel_*, comp_vel_*) and prev-gaps
+    are strictly past-only (ts_j <= ts_i), whereas component aggregates
+    (comp_span_hours, comp_max_24h_share, comp_amount_cv, etc.) summarize the
+    full batch component passed in by run.py. Use src/replay_eval.py for strict
+    prefix-causal (ts <= ts_i) pre-disbursal evaluation.
 """
 from collections import Counter, defaultdict
 import math

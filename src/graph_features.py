@@ -1,8 +1,9 @@
 """Pruned-graph topology, bipartite fan-out/fan-in, and rarity features (Nodes 13-15).
 
-Computes strictly O(V + E) deterministic features from PrunedGraph without
-materializing K_n projected cliques. Triangle clustering runs only on sparse
-kept soft edges (capped at deg <= 64).
+Computes strictly O(V + E) deterministic features from PrunedGraph over the
+supplied batch without materializing K_n projected cliques. Note that batch
+mode aggregates all rows in the input CSV (including later timestamps); use
+src/replay_eval.py for strict prefix-causal (ts <= ts_i) evaluation.
 """
 from collections import Counter
 import math
