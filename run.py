@@ -76,6 +76,7 @@ SENTINEL_VALUES = {
 
 VALID_CHANNELS = {"android", "ios", "web"}
 PIN_RE = re.compile(r"^[1-9][0-9]{5}$")
+PIN_FLOAT_SUFFIX_RE = re.compile(r"^([1-9][0-9]{5})\.0+$")
 IFSC_RE = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
 NAME_CLEAN_RE = re.compile(r"[^a-z\s]")
 CURRENCY_PREFIX_RE = re.compile(r"^(?:₹|rs\.?|inr)\s*", re.IGNORECASE)
@@ -135,7 +136,17 @@ def _parse_dob(value: str | None) -> dt.date | None:
     try:
         return dt.date.fromisoformat(text)
     except ValueError:
-        return None
+        pass
+    # Accept Indian DD/MM/YYYY or DD-MM-YYYY exports (e.g., Excel/pandas CSVs).
+    m = re.match(r"^(\d{2})[/-](\d{2})[/-](\d{4})$", text)
+    if m:
+        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if 1900 <= year <= 2030:
+            try:
+                return dt.date(year, month, day)
+            except ValueError:
+                return None
+    return None
 
 
 def _parse_amount(value: str | None) -> float | None:
@@ -215,7 +226,11 @@ def load_applications(path: str) -> tuple[list[dict], dict]:
             name = " ".join(_clean_text(get(raw_row, "name")).split())
 
             pin_raw = _clean_text(get(raw_row, "pin_code"))
-            pin_code = None if pin_raw.lower() in SENTINEL_VALUES else pin_raw
+            if pin_raw.lower() in SENTINEL_VALUES:
+                pin_code = None
+            else:
+                m_pin = PIN_FLOAT_SUFFIX_RE.match(pin_raw)
+                pin_code = m_pin.group(1) if m_pin else pin_raw
             pin_valid = bool(pin_code and PIN_RE.match(pin_code))
             if not pin_valid:
                 stats["invalid_pin"] += 1

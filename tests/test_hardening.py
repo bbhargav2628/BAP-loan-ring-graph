@@ -227,6 +227,24 @@ class TestAuditHardening(unittest.TestCase):
         self.assertNotIn('oninput="renderList()"', ui_app.HTML_PAGE)
         self.assertIn("Math.max(640, apps.length * 46", ui_app.HTML_PAGE)
 
+    def test_run_ingest_normalizes_float_pin_and_indian_dob(self):
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "messy.csv")
+            with open(p, "w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(pipeline_run.REQUIRED_COLS)
+                w.writerow(["M1", "2026-10-01T10:00:00Z", "Farhan Khan", "15/05/1992", "560001.0", "d1", "s1", "p1", "SBIN0001234", "₹10,000", "android"])
+                w.writerow(["M2", "2026-10-01T10:05:00Z", "Pharhan Qhan", "15-05-1992", "560001.00", "d2", "s2", "p2", "SBIN0001234", "10000", "android"])
+            rows, stats = pipeline_run.load_applications(p)
+            self.assertEqual(stats["invalid_pin"], 0)
+            self.assertEqual(stats["invalid_dob"], 0)
+            self.assertEqual(stats["invalid_amount"], 0)
+            self.assertEqual(rows[0]["pin_code"], "560001")
+            self.assertEqual(rows[1]["pin_code"], "560001")
+            self.assertEqual(rows[0]["dob"], dt.date(1992, 5, 15))
+            self.assertEqual(rows[1]["dob"], dt.date(1992, 5, 15))
+
 
 if __name__ == "__main__":
     unittest.main()
