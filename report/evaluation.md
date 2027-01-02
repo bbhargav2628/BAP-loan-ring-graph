@@ -11,14 +11,14 @@
 - **Strictly causal (past-only) features (`src/temporal_features.py`):** All rolling velocity windows (`15m`, `1h`, `6h`, `24h`) and previous-gap scores strictly enforce `ts_j <= ts_i`. Raw population-density features (`pin_vel_*`, `ifsc_vel_*`, `pin_gap_burst`, `ifsc_gap_burst`) are **excluded from GBDT splits** so dense city datasets never inflate isolated borrowers.
 - **Batch-window graph context (`run.py`):** In the competition's offline 90-day CSV scoring mode, entity buckets (`device_id`, `sim_hash`, `payout_account_hash`), kiosk pruning checks, component topology, and dataset IDF tie-breakers are computed over the full submitted batch.
 - **Production pre-disbursal implication:** In live online disbursal, only applications up to `ts_i` exist in the graph, so the first 1–2 applications of a brand-new ring will score lower until corroborating applications arrive (mitigated via a short pre-disbursal hold window or streaming graph re-evaluation before payout release).
-- **Measured past-only replay (`src/replay_eval.py`, 15-day checkpoints `15, 30, 45, 60, 75, 90`):**
-  - Batch (full 90d): `R@2%FPR = 0.9185`, `ROC-AUC = 0.9568`, `PR-AUC = 0.9281`
-  - Past-only Replay (`ts <= cutoff`): `R@2%FPR = 0.9148`, `ROC-AUC = 0.9547`, `PR-AUC = 0.9226` (**`-0.0037`** delta)
-  - Score shifts `> 0.10`: **`20 / 5,000`** (`pos = 1/270`, `neg = 19/4,730`), `mean_abs_diff = 0.0021`, `max_abs_diff = 0.9840` (early kiosk/family rows before later applications arrive).
+- **Measured past-only replay (`src/replay_eval.py`, 15-day checkpoints `15, 30, 45, 60, 75, 90` on Tier 2–4 `testcases/`):**
+  - Batch (full 90d): `R@2%FPR = 0.9262`, `ROC-AUC = 0.9617`, `PR-AUC = 0.9377`
+  - Past-only Replay (`ts <= cutoff`): `R@2%FPR = 0.9225`, `ROC-AUC = 0.9574`, `PR-AUC = 0.9299` (**`-0.0037`** delta)
+  - Score shifts `> 0.10`: **`19 / 5,000`** (`pos = 1/271`, `neg = 18/4,729`), `mean_abs_diff = 0.0021`, `max_abs_diff = 0.9840` (early kiosk/family rows before later applications arrive).
 
-## 3. Harder 7-Family Benchmark (`testcases/applications.csv`, 5,000 rows, 90-day window)
+## 3. Harder 7-Family Tier 2–4 Benchmark (`testcases/applications.csv`, 5,000 rows, 90-day window)
 
-Includes `21` rings (`270` ring members = `5.40%`) across `7` attack families plus realistic honest look-alikes: `12` household pairs, `10` honest families (size `4–6`), `3` calm small shops (`6–9`), `2` single-PIN local cyber-cafes (`22–28`), `2` daytime salary-day spikes (`16–20`), and `4` common-name clusters. **Zero benign rows (`0/4,730`) were falsely ringed, and `Ring-P = 1.000` (`pred=18`, `matched=18`).**
+Includes `21` rings (`271` ring members = `5.42%`) across `7` attack families using strictly disjoint **Tier 2–4 PIN codes** (`35` test PINs vs `40` train PINs, `0` overlap) plus realistic honest look-alikes: `12` household pairs, `10` honest families (size `4–6`), `3` calm small shops (`6–9`), `2` single-PIN local cyber-cafés (`22–28`), `2` daytime salary-day spikes (`16–20`), and `4` common-name clusters. **Zero benign rows (`0/4,729`) were falsely ringed, and `Ring-P = 1.000` (`pred=18`, `matched=18`).**
 
 | Attack Family | Ring Count | Model ON Matched | Ring Recall | Mean Best Jaccard | True LOFO Holdout (`--retrain-lofo`) | Known Behaviour / Honest Misses |
 |---|---:|---:|---:|---:|---:|---|
@@ -29,7 +29,7 @@ Includes `21` rings (`270` ring members = `5.40%`) across `7` attack families pl
 | `scattered_pin_device_farm` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9185`) | Rescued even unseen under LOFO via confidence-scaled noisy-OR (`s_unsup = 0.75`). |
 | `slow_mule_payout_funnel` | 3 | `3/3` | `1.000` | `1.000` | `3/3` (`rec=1.000`, `j=1.000`, `R@2%=0.9111`) | Slow 45–65d mule payout reuse; never pruned, ranks above calm family devices. |
 | `varied_amount_burst` | 3 | **`0/3`** | **`0.000`** | **`0.000`** | **`0/3`** (`rec=0.000`, `j=0.000`, `R@2%=0.8852`) | **Honest miss:** zero shared hard IDs + varied ₹7k–₹27k amounts do not form strong links. We refuse to overfit clock-hour or widen amount bands because doing so floods false positives on dense cities (**U1**) and salary-day spikes (**S7**). |
-| **Overall (`testcases/`)** | **21** | **`18/21` (`pred=18`)** | **`0.857`** | **`0.857`** | **`Ring-P=1.000`, `Ring-F1=0.923`, `R@2%FPR=0.9185`, `ROC-AUC=0.9568`, `PR-AUC=0.9281`** | **`0` benign rows falsely ringed; `0` fragmented false rings.** |
+| **Overall (`testcases/`)** | **21** | **`18/21` (`pred=18`)** | **`0.857`** | **`0.857`** | **`Ring-P=1.000`, `Ring-F1=0.923`, `R@2%FPR=0.9262`, `ROC-AUC=0.9617`, `PR-AUC=0.9377`** | **`0` benign rows falsely ringed; `0` fragmented false rings.** |
 
 ## 4. 17 Adversarial & Unseen Stress Scenarios (`S1–S7` + `U1–U10`) — Zero False Rings
 

@@ -52,11 +52,12 @@ A pre-disbursal, compliant loan fraud-ring detector using strictly the 11 publis
 
 ## Verified Results
 
-- **Harder 7-family benchmark (`testcases/`, 5,000 rows, 5.40% fraud):** `18/21` rings (`pred=18`, **`Ring-P = 1.000`**, `Ring-R = 0.857`, `Ring-F1 = 0.923`, `MeanJaccard = 0.857`, **`Recall@2%FPR = 0.9185`**, `ROC-AUC = 0.9568`, `PR-AUC = 0.9281`), **`0/4,730` benign rows ringed**. Honest miss: `varied_amount_burst` (`0/3`).
+- **Harder 7-family Tier 2–4 benchmark (`testcases/`, 5,000 rows, 5.42% fraud, zero PIN overlap with train):** `18/21` rings (`pred=18`, **`Ring-P = 1.000`**, `Ring-R = 0.857`, `Ring-F1 = 0.923`, `MeanJaccard = 0.857`, **`Recall@2%FPR = 0.9262`**, `ROC-AUC = 0.9617`, `PR-AUC = 0.9377`), **`0/4,729` benign rows ringed**. Honest miss: `varied_amount_burst` (`0/3`).
+- **Past-only replay (`src/replay_eval.py`, 15d checkpoints):** `R@2%FPR = 0.9225` (`-0.0037` vs batch; `19/5,000` rows shifted `> 0.10`, `mean_abs_diff = 0.0021`).
 - **True Leave-One-Family-Out (`--retrain-lofo`):** `3/3` on `burner_sim_farm`, `mule_payout_funnel`, `slow_mule_payout_funnel`, and `scattered_pin_device_farm`; honest `0/3` misses on soft-only `synthetic_identity_jitter`, `coordinated_velocity_burst`, and `varied_amount_burst`.
 - **17 Adversarial / Unseen Scenarios (`S1–S7` + `U1–U10`):** **`0` false rings across all 17 scenarios** (details in `report/evaluation.md`), including dense 3-PIN city (`U1`: `0/2,000` FP), 1-PIN café (`S2`), honest families (`S3`), salary-day spikes (`S7`), payout pairs (`S4`: `R@2% = 1.000`), and slow scattered-PIN farms (`S1`: `25/25`).
 - **50,000-row scale test:** `6.96 s` (`0.1392 ms/app`), `250/250` rings (`Ring-R = 1.000`, `Ring-P = 0.909`, `R@2%FPR = 1.0000`).
-- **Unit & stress suites:** `54/54` unit/regression tests OK · `8/8` `stress_eval.py` checks PASS.
+- **Unit & stress suites:** `55/55` unit/regression tests OK · `8/8` `stress_eval.py` checks PASS.
 
 ## Documentation & references
 

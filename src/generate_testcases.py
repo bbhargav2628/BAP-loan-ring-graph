@@ -15,15 +15,15 @@ import hashlib
 import os
 import random
 
-# Publicly grounded Indian regional hubs: (pin_codes, bank_prefixes)
+# Publicly grounded Indian Tier 2-4 regional hubs: (pin_codes, bank_prefixes)
 REGIONAL_HUBS = [
-    (["781001", "781039", "784001", "785001", "786001", "788001"], ["SBIN", "UBIN", "PUNB", "BARB", "UCBA"]),
-    (["560001", "560034", "560066", "560078", "560100"], ["HDFC", "ICIC", "SBIN", "CNRB", "KKBK"]),
-    (["400001", "400053", "400072", "411001", "411057"], ["HDFC", "ICIC", "UTIB", "MAHB", "SBIN"]),
-    (["110001", "110025", "110085", "201301", "122001"], ["HDFC", "ICIC", "PUNB", "SBIN", "UTIB"]),
-    (["800001", "851101", "845401", "226001", "226010"], ["SBIN", "CBIN", "BARB", "PUNB", "UBIN"]),
-    (["302001", "302012", "342001", "380001", "380015"], ["BARB", "SBIN", "ICIC", "HDFC", "IDIB"]),
-    (["600001", "600042", "500001", "500081", "700001"], ["IDIB", "IOBA", "CNRB", "SBIN", "HDFC"]),
+    (["781001", "784001", "785001", "786001", "788001"], ["SBIN", "UBIN", "PUNB", "BARB", "UCBA"]),  # Assam (Guwahati, Tezpur, Jorhat, Dibrugarh, Silchar)
+    (["570001", "580001", "575001", "590001", "577001"], ["SBIN", "CNRB", "HDFC", "ICIC", "UBIN"]),  # Karnataka Tier 2-3 (Mysuru, Hubballi, Mangaluru, Belagavi, Shivamogga)
+    (["440001", "422001", "431001", "416001", "444001"], ["MAHB", "SBIN", "HDFC", "ICIC", "UTIB"]),  # Maharashtra Tier 2-3 (Nagpur, Nashik, Aurangabad, Kolhapur, Amravati)
+    (["247001", "243001", "202001", "284001", "273001"], ["PUNB", "SBIN", "BARB", "HDFC", "UBIN"]),  # UP Tier 2-3 (Saharanpur, Bareilly, Aligarh, Jhansi, Gorakhpur)
+    (["851101", "845401", "842001", "823001", "812001"], ["SBIN", "CBIN", "BARB", "PUNB", "UBIN"]),  # Bihar Tier 2-4 (Begusarai, Motihari, Muzaffarpur, Gaya, Bhagalpur)
+    (["302001", "342001", "313001", "324001", "334001"], ["BARB", "SBIN", "ICIC", "HDFC", "IDIB"]),  # Rajasthan Tier 2-3 (Jaipur, Jodhpur, Udaipur, Kota, Bikaner)
+    (["627001", "632001", "506001", "517501", "734001"], ["IDIB", "IOBA", "CNRB", "SBIN", "HDFC"]),  # South/East Tier 2-4 (Tirunelveli, Vellore, Warangal, Tirupati, Siliguri)
 ]
 
 FIRST_NAMES = [
