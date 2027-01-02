@@ -1,6 +1,6 @@
 # PS-02 · One Person, Many Phones
 
-Team ID: TB-___
+Team ID: TB-___ *(UNKNOWN — confirm team ID before submission)*
 
 ## How to run
 
@@ -54,11 +54,11 @@ A pre-disbursal, compliant loan fraud-ring detector using strictly the 11 publis
 - **Ingest ID Policy:** Every unique non-empty/non-sentinel `application_id` appears once in `scores.csv` (even when other fields are malformed); empty/sentinel or duplicate `application_id` rows are skipped/deduplicated canonically (verify against launch-day starter checker if provided).
 - **Detection:** `20/20` rings matched (1-to-1 greedy), `Ring-P = 1.000`, `Ring-R = 1.000`, `Ring-F1 = 1.000`, `MeanJaccard = 1.000`, `Recall@2%FPR = 1.0000`, `ROC-AUC = 1.0000`, `PR-AUC = 1.0000`.
 - **Explainer Badges:** `20/20` exact pattern classifications (`5` each: `Mule Payout Funnel`, `SIM-Box / Device Farm`, `Synthetic Identity / Name-DOB Jitter`, `Coordinated Velocity Burst`).
-- **Leave-One-Family-Out (`--retrain-lofo`):** `5/5` (`recall = 1.000`, `j = 1.000`, `Recall@2%FPR = 1.0000`) per held-out target family.
-- **Stress Suite (`src/stress_eval.py`):** `7/7 PASS` (0% fraud, 10% high-fraud, TZ shift, row shuffle, sentinels, pan-India kiosk, malformed/empty/1-row CSVs).
-- **Tests:** `48/48` unit & regression tests passing (`tests/test_hardening.py` locks down all P0/P1 audit fixes).
+- **Leave-One-Family-Out (`--retrain-lofo`):** Strict LOFO (removing near-copies `slow_drip_shared_device` / `two_phone_soft_bridged`) hits `4/5` on `burner_sim_farm` and `5/5` on the other 3 families (`report/results.md`).
+- **Stress Suite (`src/stress_eval.py`):** `8/8 PASS` (0% fraud, 10% high-fraud, TZ shift, row shuffle, sentinels, 1-PIN local CSC kiosk pruned, pan-India device farm kept, malformed/empty/1-row CSVs).
+- **Tests:** `53/53` unit & regression tests passing (`tests/test_hardening.py` locks down all P0/P1 audit fixes and `scores.csv` ID uniqueness).
 
-> **Honest generalization caveat:** Synthetic `1.000` scores measure clean execution on known attack-family concepts—not expected real-world accuracy. Hidden organiser/partner datasets with unseen attack patterns, single-PIN physical kiosks, small shared offices (`6–11` users), dense velocity bursts, sub-₹500 loan bands, or non-RBI IFSC formats will likely score lower. Additionally, `--retrain-lofo` holds out 1 of the 4 benchmark families from GBDT training while retaining 2 extra synthetic families and hand-designed entity-resolution rules. See `report/assumptions.md` for full priors and limitations.
+> **Honest generalization caveat:** Synthetic `1.000` batch scores measure clean execution on known attack-family concepts—not expected real-world accuracy. Hidden organiser/partner datasets with unseen attack patterns, small shared offices (`6–11` users), dense velocity bursts, sub-₹500 loan bands, or non-RBI IFSC formats will likely score lower. Additionally, strict causal replay (`src/replay_eval.py`) shows `0.6500` Recall@2%FPR (`0.0667` on ring-first arrivals vs. `1.0000` on mid/late arrivals). See `report/assumptions.md` and `report/results.md` for full priors, tables, and limitations.
 
 ## Data, models & documentation
 

@@ -15,15 +15,15 @@ import hashlib
 import os
 import random
 
-# Publicly grounded Indian regional hubs: (pin_codes, bank_prefixes)
+# Publicly grounded Indian Tier 2-4 regional hubs: (pin_codes, bank_prefixes)
 REGIONAL_HUBS = [
-    (["781001", "781039", "784001", "785001", "786001", "788001"], ["SBIN", "UBIN", "PUNB", "BARB", "UCBA"]),
-    (["560001", "560034", "560066", "560078", "560100"], ["HDFC", "ICIC", "SBIN", "CNRB", "KKBK"]),
-    (["400001", "400053", "400072", "411001", "411057"], ["HDFC", "ICIC", "UTIB", "MAHB", "SBIN"]),
-    (["110001", "110025", "110085", "201301", "122001"], ["HDFC", "ICIC", "PUNB", "SBIN", "UTIB"]),
-    (["800001", "851101", "845401", "226001", "226010"], ["SBIN", "CBIN", "BARB", "PUNB", "UBIN"]),
-    (["302001", "302012", "342001", "380001", "380015"], ["BARB", "SBIN", "ICIC", "HDFC", "IDIB"]),
-    (["600001", "600042", "500001", "500081", "700001"], ["IDIB", "IOBA", "CNRB", "SBIN", "HDFC"]),
+    (["784001", "785001", "786001", "788001", "783301", "782001"], ["SBIN", "UBIN", "PUNB", "BARB", "UCBA"]),  # Assam Tier 2-4 (Tezpur, Jorhat, Dibrugarh, Silchar, Kokrajhar, Nagaon)
+    (["576101", "577001", "585101", "591304", "571401"], ["HDFC", "ICIC", "SBIN", "CNRB", "KKBK"]),           # Karnataka Tier 2-4 (Udupi, Davangere, Kalaburagi, Gokak, Mandya)
+    (["444001", "431001", "416001", "422001", "442401"], ["HDFC", "ICIC", "UTIB", "MAHB", "SBIN"]),           # Maharashtra Tier 2-4 (Akola, Chh. Sambhajinagar, Kolhapur, Nashik, Chandrapur)
+    (["248001", "263139", "173212", "134109", "244001"], ["HDFC", "ICIC", "PUNB", "SBIN", "UTIB"]),           # North Tier 2-4 (Dehradun, Haldwani, Solan, Ambala/Mohali border, Moradabad)
+    (["851101", "845401", "824101", "273001", "232101"], ["SBIN", "CBIN", "BARB", "PUNB", "UBIN"]),           # Bihar/UP Tier 2-4 (Begusarai, Motihari, Aurangabad, Gorakhpur, Chandauli)
+    (["342001", "334001", "313001", "360001", "370001"], ["BARB", "SBIN", "ICIC", "HDFC", "IDIB"]),           # Raj/Gujarat Tier 2-4 (Jodhpur, Bikaner, Udaipur, Rajkot, Bhuj)
+    (["625001", "620001", "522001", "533101", "734001"], ["IDIB", "IOBA", "CNRB", "SBIN", "HDFC"]),           # South/East Tier 2-4 (Madurai, Trichy, Guntur, Rajahmundry, Siliguri)
 ]
 
 FIRST_NAMES = [
