@@ -36,6 +36,9 @@ ATTACK_FAMILIES = (
     "mule_payout_funnel",
     "synthetic_identity_jitter",
     "coordinated_velocity_burst",
+    "scattered_pin_device_farm",
+    "slow_mule_payout_funnel",
+    "varied_amount_burst",
 )
 
 
@@ -241,7 +244,9 @@ def run_lofo_eval(
 
     # Per-family ring recall & Jaccard, plus LOFO slice (all rings except held-out family)
     per_family: dict[str, dict[str, Any]] = {}
-    for fam in ATTACK_FAMILIES:
+    present_fams = {ring_family.get(rid, "") for rid in true_rings if ring_family.get(rid, "")}
+    ordered_fams = [f for f in ATTACK_FAMILIES if f in present_fams] + sorted(present_fams - set(ATTACK_FAMILIES))
+    for fam in ordered_fams:
         fam_rings = {rid: members for rid, members in true_rings.items() if ring_family.get(rid) == fam}
         if not fam_rings:
             continue

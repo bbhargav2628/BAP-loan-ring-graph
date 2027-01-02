@@ -63,13 +63,26 @@ def run_stress_suite(model_dir: str) -> dict[str, bool]:
     zero_rows = [_make_benign_row(rng, i) for i in range(500)]
     for k in range(10):
         dev = f"d_house_{k:02d}"
+        h_pin, h_bank = generate_testcases.pick_region(rng)
+        h_ifsc = generate_testcases.make_ifsc(rng, h_bank)
         t0 = dt.datetime(2026, 9, 5, 11, 0, 0)
-        zero_rows.append(_make_benign_row(rng, 500 + 2 * k, device_id=dev, ts=t0.strftime("%Y-%m-%dT%H:%M:%S")))
+        zero_rows.append(
+            _make_benign_row(
+                rng,
+                500 + 2 * k,
+                device_id=dev,
+                pin_code=h_pin,
+                ifsc=h_ifsc,
+                ts=t0.strftime("%Y-%m-%dT%H:%M:%S"),
+            )
+        )
         zero_rows.append(
             _make_benign_row(
                 rng,
                 501 + 2 * k,
                 device_id=dev,
+                pin_code=h_pin,
+                ifsc=h_ifsc,
                 ts=(t0 + dt.timedelta(days=21)).strftime("%Y-%m-%dT%H:%M:%S"),
             )
         )

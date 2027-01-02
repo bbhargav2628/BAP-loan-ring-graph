@@ -75,6 +75,8 @@ SCALE_SENSITIVE_FEATURES = {
     "amount_is_round_5k",
     "odd_hour_utc",
     "comp_odd_hour_ratio",
+    "pin_vel_24h",
+    "ifsc_vel_24h",
 }
 
 ALL_TRAIN_FAMILIES = (
@@ -84,6 +86,8 @@ ALL_TRAIN_FAMILIES = (
     "coordinated_velocity_burst",
     "slow_drip_shared_device",
     "two_phone_soft_bridged",
+    "scattered_pin_device_farm",
+    "varied_amount_burst",
 )
 
 
@@ -193,6 +197,15 @@ def _make_row(
     }
 
 
+def _clamp_ts(ts_dt: dt.datetime, start_dt: dt.datetime, window_days: int) -> dt.datetime:
+    max_dt = start_dt + dt.timedelta(days=max(1, window_days), hours=23, minutes=59, seconds=59)
+    if ts_dt < start_dt:
+        return start_dt
+    if ts_dt > max_dt:
+        return max_dt
+    return ts_dt
+
+
 def _gen_ring(
     rng: random.Random,
     family: str,
@@ -210,7 +223,7 @@ def _gen_ring(
         bridge_pay = _rand_hex(rng, "tp_")
         for k in range(size):
             step = max(1, int(rng.expovariate(1.0 / 12.0)))
-            ts = base_ts + dt.timedelta(minutes=k * min(step, 35) + rng.randint(0, 4))
+            ts = _clamp_ts(base_ts + dt.timedelta(minutes=k * min(step, 35) + rng.randint(0, 4)), start_dt, window_days)
             pay = bridge_pay if (n_dev > 1 and k < n_dev) else _rand_hex(rng, "tp_")
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, device_id=devs[k % n_dev], payout_account_hash=pay, ifsc=_make_ifsc(rng, bank), channel="android", label=1, family=family))
     elif family == "mule_payout_funnel":
@@ -222,7 +235,7 @@ def _gen_ring(
         for k in range(size):
             p_rand, _ = _pick_region(rng)
             day_shift = 15 if (bimodal and k >= size // 2) else 0
-            ts = base_ts + dt.timedelta(days=day_shift, minutes=k * rng.randint(8, 35))
+            ts = _clamp_ts(base_ts + dt.timedelta(days=day_shift, minutes=k * rng.randint(8, 35)), start_dt, window_days)
             dev = bridge_dev if (n_mules == 2 and k in (0, 1)) else _rand_hex(rng, "td_")
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=p_rand, device_id=dev, payout_account_hash=mules[k % n_mules], ifsc=shared_ifsc, label=1, family=family))
     elif family == "synthetic_identity_jitter":
@@ -231,7 +244,7 @@ def _gen_ring(
         shared_ifsc = _make_ifsc(rng, bank)
         fixed_amt = _sample_amount(rng, amt_regime)
         for k in range(size):
-            ts = base_ts + dt.timedelta(minutes=k * rng.randint(10, 60))
+            ts = _clamp_ts(base_ts + dt.timedelta(minutes=k * rng.randint(10, 60)), start_dt, window_days)
             dob_k = anchor_dob if k == 0 else anchor_dob + dt.timedelta(days=rng.choice([-21, -14, -7, -3, -1, 1, 2, 5, 10, 20]))
             name_k = anchor_name if k == 0 else _mutate_indian_name(rng, anchor_name)
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, name=name_k, dob=dob_k, pin_code=pin, ifsc=shared_ifsc, amount=fixed_amt, label=1, family=family))
@@ -242,7 +255,7 @@ def _gen_ring(
         pair_sims = [_rand_hex(rng, "ts_"), _rand_hex(rng, "ts_")]
         has_sparse_sim = rng.random() < 0.6
         for k in range(size):
-            ts = burst_base + dt.timedelta(minutes=k * rng.randint(2, 7), seconds=rng.randint(0, 59))
+            ts = _clamp_ts(burst_base + dt.timedelta(minutes=k * rng.randint(2, 7), seconds=rng.randint(0, 59)), start_dt, window_days)
             sim = pair_sims[0] if (has_sparse_sim and k in (0, 1)) else (pair_sims[1] if (has_sparse_sim and k in (2, 3)) else None)
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, sim_hash=sim, ifsc=shared_ifsc, amount=target_amt, label=1, family=family))
     elif family == "slow_drip_shared_device":
@@ -250,15 +263,33 @@ def _gen_ring(
         pay = _rand_hex(rng, "tp_") if rng.random() < 0.7 else None
         drip_base = start_dt + dt.timedelta(days=rng.randint(1, max(2, window_days // 3)))
         for k in range(size):
-            ts = drip_base + dt.timedelta(days=k * rng.randint(1, 3), hours=rng.randint(9, 20))
+            ts = _clamp_ts(drip_base + dt.timedelta(days=k * rng.randint(1, 3), hours=rng.randint(9, 20)), start_dt, window_days)
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, device_id=dev, payout_account_hash=pay, label=1, family=family))
+    elif family == "scattered_pin_device_farm":
+        # S1-style: 1 device over 35-72d serving pan-India scattered PINs, unique payouts/names/SIMs
+        dev = _rand_hex(rng, "td_farm_")
+        span_days = rng.randint(35, max(36, min(72, window_days - 2)))
+        base_day = rng.randint(0, max(1, window_days - span_days - 1))
+        for k in range(size):
+            p_rand, b_rand = _pick_region(rng)
+            day_off = base_day + int((k * span_days) / max(1, size - 1))
+            ts = _clamp_ts(start_dt + dt.timedelta(days=day_off, hours=rng.randint(9, 20), minutes=rng.randint(0, 59)), start_dt, window_days)
+            rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=p_rand, device_id=dev, ifsc=_make_ifsc(rng, b_rand), label=1, family=family))
+    elif family == "varied_amount_burst":
+        # S5-style: tight PIN+IFSC burst with zero shared hard IDs and varied ticket sizes (7k-27k)
+        shared_ifsc = _make_ifsc(rng, bank)
+        burst_base = start_dt + dt.timedelta(days=rng.randint(2, max(3, window_days - 4)), hours=rng.randint(0, 22))
+        for k in range(size):
+            ts = _clamp_ts(burst_base + dt.timedelta(minutes=k * rng.randint(2, 5), seconds=rng.randint(0, 59)), start_dt, window_days)
+            amt = float(rng.randint(7, 27) * 1000)
+            rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, ifsc=shared_ifsc, amount=amt, label=1, family=family))
     else:
         dev_a, dev_b = _rand_hex(rng, "td_"), _rand_hex(rng, "td_")
         anchor_name = f"{rng.choice(TRAIN_FIRST_NAMES)} {rng.choice(TRAIN_LAST_NAMES)}"
         anchor_dob = _rand_dob(rng, 24, 44)
         half = max(2, size // 2)
         for k in range(size):
-            ts = base_ts + dt.timedelta(minutes=k * rng.randint(15, 50))
+            ts = _clamp_ts(base_ts + dt.timedelta(minutes=k * rng.randint(15, 50)), start_dt, window_days)
             use_a = k < half
             rows.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, name=anchor_name if use_a else _mutate_indian_name(rng, anchor_name), dob=anchor_dob if use_a else anchor_dob + dt.timedelta(days=rng.choice([-3, -1, 1, 2, 4])), pin_code=pin, device_id=dev_a if use_a else dev_b, label=1, family=family))
     return rows
@@ -283,7 +314,12 @@ def generate_synthetic_world(
     while fraud_added < target_fraud and active_fams:
         fam = active_fams[fam_idx % len(active_fams)]
         fam_idx += 1
-        size = rng.randint(3, 6) if rng.random() < 0.30 else rng.randint(7, 16)
+        if fam == "scattered_pin_device_farm":
+            size = rng.randint(12, 22)
+        elif fam == "varied_amount_burst":
+            size = rng.randint(10, 14)
+        else:
+            size = rng.randint(3, 6) if rng.random() < 0.30 else rng.randint(7, 16)
         if fraud_added + size > target_fraud + 6:
             size = max(3, target_fraud - fraud_added)
         if size < 3:
@@ -292,23 +328,68 @@ def generate_synthetic_world(
         records.extend(ring_rows)
         fraud_added += len(ring_rows)
 
+    # S4-style size-2 payout-pair fraud (unrelated names/devices/PINs funneling to same payout)
+    if fraud_rate > 0.0 and "payout_pair_fraud" not in excluded and "mule_payout_funnel" not in excluded:
+        for _ in range(rng.randint(5, 8)):
+            mule_pay = _rand_hex(rng, "tp_pair_")
+            p1, b1 = _pick_region(rng)
+            p2, b2 = _pick_region(rng)
+            t1 = start_dt + dt.timedelta(days=rng.randint(1, max(2, window_days - 22)), hours=rng.randint(8, 21))
+            gap_h = rng.choice([2, 12, 48, 120, 240, 360])
+            t2 = _clamp_ts(t1 + dt.timedelta(hours=gap_h), start_dt, window_days)
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=t1, pin_code=p1, payout_account_hash=mule_pay, ifsc=_make_ifsc(rng, b1), label=1, family="payout_pair_fraud"))
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=t2, pin_code=p2, payout_account_hash=mule_pay, ifsc=_make_ifsc(rng, b2), label=1, family="payout_pair_fraud"))
+
+    # S2-style single-PIN local cyber cafes / CSC kiosks (15-28 unrelated walk-ins over 35-70d)
     for _ in range(rng.randint(1, 2)):
         k_dev = _rand_hex(rng, "tkiosk_")
-        for k in range(rng.randint(15, 24)):
-            ts = start_dt + dt.timedelta(days=k * 2 + rng.randint(0, 1), hours=rng.randint(9, 19))
-            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, device_id=k_dev, channel="web", label=0, family="benign_kiosk"))
+        cafe_pin, cafe_bank = _pick_region(rng)
+        k_size = rng.randint(15, 26)
+        span_d = rng.randint(35, max(36, min(68, window_days - 2)))
+        for k in range(k_size):
+            day_off = int((k * span_d) / max(1, k_size - 1))
+            ts = _clamp_ts(start_dt + dt.timedelta(days=day_off, hours=rng.randint(9, 19), minutes=rng.randint(0, 59)), start_dt, window_days)
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=cafe_pin, device_id=k_dev, ifsc=_make_ifsc(rng, cafe_bank), channel="web", label=0, family="benign_kiosk"))
+
+    # S3-style honest families (size 3-8 sharing one home phone weeks apart at 1 PIN)
+    for _ in range(rng.randint(5, 8)):
+        fam_dev = _rand_hex(rng, "tfam_")
+        pin, bank = _pick_region(rng)
+        fam_sz = rng.randint(3, 8)
+        step_d = max(7, min(16, (window_days - 6) // max(1, fam_sz - 1)))
+        base_d = rng.randint(0, max(1, window_days - step_d * (fam_sz - 1) - 2))
+        for k in range(fam_sz):
+            ts = _clamp_ts(start_dt + dt.timedelta(days=base_d + k * step_d + rng.randint(0, 2), hours=rng.randint(9, 21)), start_dt, window_days)
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, device_id=fam_dev, ifsc=_make_ifsc(rng, bank), label=0, family="benign_family_phone"))
+
+    # Honest small shops / shared office terminals (size 6-11, below KIOSK_MIN_SIZE=12, calm spread)
     for _ in range(rng.randint(2, 4)):
         f_dev = _rand_hex(rng, "tshop_")
         pin, bank = _pick_region(rng)
-        for k in range(rng.randint(3, 5)):
-            ts = start_dt + dt.timedelta(days=k * rng.randint(10, 18) + rng.randint(0, 3), hours=rng.randint(10, 19))
+        shop_sz = rng.randint(6, 11)
+        span_d = rng.randint(40, max(41, min(74, window_days - 2)))
+        for k in range(shop_sz):
+            day_off = int((k * span_d) / max(1, shop_sz - 1))
+            ts = _clamp_ts(start_dt + dt.timedelta(days=day_off, hours=rng.randint(10, 19), minutes=rng.randint(0, 59)), start_dt, window_days)
             records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, device_id=f_dev, ifsc=_make_ifsc(rng, bank), label=0, family="benign_small_shop"))
-    for _ in range(max(8, total_rows // 100)):
+
+    # S7-style honest salary-day spikes (12-22 borrowers, same PIN+IFSC+amount in 60-115m, unique IDs)
+    for _ in range(rng.randint(1, 2)):
+        pin, bank = _pick_region(rng)
+        sal_ifsc = _make_ifsc(rng, bank)
+        sal_amt = float(rng.choice([15000, 20000, 25000]))
+        sal_sz = rng.randint(12, 22)
+        t0 = start_dt + dt.timedelta(days=rng.randint(2, max(3, window_days - 4)), hours=rng.randint(10, 16))
+        for k in range(sal_sz):
+            ts = _clamp_ts(t0 + dt.timedelta(minutes=int((k * 105) / max(1, sal_sz - 1)) + rng.randint(0, 3)), start_dt, window_days)
+            records.append(_make_row(rng, start_dt, window_days, amt_regime, ts_dt=ts, pin_code=pin, ifsc=sal_ifsc, amount=sal_amt, label=0, family="benign_salary_spike"))
+
+    for _ in range(max(6, total_rows // 150)):
         pin, bank = _pick_region(rng)
         ifsc = _make_ifsc(rng, bank)
         h_dev = _rand_hex(rng, "thouse_")
         r1 = _make_row(rng, start_dt, window_days, amt_regime, device_id=h_dev, pin_code=pin, ifsc=ifsc)
-        r2 = _make_row(rng, start_dt, window_days, amt_regime, ts_dt=r1["ts"] + dt.timedelta(days=rng.randint(8, 35)), device_id=h_dev, pin_code=pin, ifsc=ifsc)
+        r2 = _make_row(rng, start_dt, window_days, amt_regime, ts_dt=_clamp_ts(r1["ts"] + dt.timedelta(days=rng.randint(8, 35)), start_dt, window_days), device_id=h_dev, pin_code=pin, ifsc=ifsc)
         records.extend([r1, r2])
     for _ in range(rng.randint(2, 4)):
         pin, bank = _pick_region(rng)
@@ -491,14 +572,14 @@ def train_gbdt_json(
     cal_labels,
     *,
     feature_names,
-    n_estimators=24,
-    max_depth=3,
-    learning_rate=0.16,
-    l2_reg=6.0,
-    min_child_hess=6.0,
-    min_gain=1.0,
+    n_estimators=32,
+    max_depth=4,
+    learning_rate=0.14,
+    l2_reg=5.0,
+    min_child_hess=4.0,
+    min_gain=0.5,
     seed=2027,
-    beta=0.40,
+    beta=0.35,
     metadata=None,
 ):
     n = len(train_rows)
@@ -552,14 +633,15 @@ def train_and_export_models(
 ):
     t0 = time.perf_counter()
     train_specs = [
-        (seed + 101, 1200, 0.00, 75),
-        (seed + 102, 1600, 0.03, 90),
+        (seed + 101, 1600, 0.00, 80),
+        (seed + 102, 1800, 0.03, 90),
         (seed + 103, 1800, 0.06, 85),
-        (seed + 104, 1800, 0.08, 80),
-        (seed + 105, 1600, 0.10, 90),
+        (seed + 104, 1800, 0.08, 85),
+        (seed + 105, 1800, 0.10, 90),
+        (seed + 106, 1600, 0.05, 88),
     ]
     cal_specs = [
-        (seed + 201, 1000, 0.00, 80),
+        (seed + 201, 1400, 0.00, 82),
         (seed + 202, 1800, 0.06, 88),
     ]
     tr_gf, tr_fused, tr_y = [], [], []
